@@ -54,6 +54,7 @@ const HELP = `Я помощник команды Kometa.
 /chart — график QR за две недели
 /grid on | off — присылать ли сюда сетку каждый день в ${GRID_TIME} по Таиланду. В ней себестоимость, поэтому только для чата команды
 /post on | off — публиковать ли сюда каждый день в ${POST_TIME} по Таиланду курс для клиентов: видео и цены с сайта
+/post now — опубликовать этот курс прямо сейчас: в группе — сюда, в личке — во все группы, где он включён
 /smalltalk on | off — болтать ли мне в этом чате
 /help — эта справка
 
@@ -258,6 +259,21 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
 
   const toggle = (arg) => (/^(on|вкл)$/i.test(arg) ? true : /^(off|выкл)$/i.test(arg) ? false : null);
 
+  /** Курс для клиентов прямо сейчас. Ежедневный пост это не отменяет. */
+  async function postNow(msg) {
+    const here = store.chat(msg.chat.id);
+    const chats = isPrivate(msg.chat) ? store.chats().filter((c) => c.post)
+      : [here.post ? here : { ...here, topic: msg.is_topic_message ? msg.message_thread_id : null }];
+    if (!chats.length) return reply(msg, 'Публиковать пока некуда: добавьте меня админом в группу.');
+    const { done, failed } = await publish(chats, Date.now()).catch((err) => ({ done: [], failed: [err.message] }));
+    // В группе виден сам пост, отвечать под ним клиентам незачем
+    if (!failed.length && !isPrivate(msg.chat)) return;
+    await reply(msg, [
+      done.length ? `Опубликовал: ${done.map((c) => `«${c.title}»`).join(', ')}` : '',
+      failed.length ? `Не получилось: ${failed.join('; ')}` : '',
+    ].filter(Boolean).join('\n'));
+  }
+
   async function command(msg, name, arg) {
     const id = msg.chat.id;
     if (name === 'help' || name === 'start') return reply(msg, HELP);
@@ -278,7 +294,8 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
         : 'Сетка сюда выключена. Включить — /grid on');
     }
     if (name === 'post') {
-      if (isPrivate(msg.chat)) return reply(msg, 'Курс для клиентов — для групп и каналов: напишите /post on там.');
+      if (/^(now|сейчас)$/i.test(arg)) return postNow(msg);
+      if (isPrivate(msg.chat)) return reply(msg, 'Во все группы сразу — /post now. Включить в новой группе — напишите /post on там.');
       const on = toggle(arg);
       if (on !== null) {
         store.setPost(id, on, msg.is_topic_message ? msg.message_thread_id : null);
@@ -312,6 +329,9 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
     if (msg.from && msg.from.is_bot && !msg.sender_chat) return;   // с другими ботами не разговариваем
     if (isPrivate(msg.chat)) {
       const owner = String(msg.from.id) === store.get('owner');
+      if (/^\/post\s+(now|сейчас)$/i.test(String(msg.text || '').trim()) && now - msg.date * 1000 <= STALE_MS && (owner || await isOurs(msg.from))) {
+        return postNow(msg);
+      }
       if (!owner && !(await chatsOf(msg.from.id)).length) return onStranger(msg);
     } else if (!store.chat(msg.chat.id)) {
       if (!pinned().includes(String(msg.chat.id))) return;
@@ -401,6 +421,23 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
     }
   }
 
+  /** Отправить курс для клиентов в эти чаты. Нет свежих цен на сайте — ошибка, и никуда не уходит. */
+  async function publish(chats, now) {
+    const text = clientPost.caption(sitePrices(), { now, contact: siteContact() });
+    const done = [], failed = [];
+    for (const c of chats) {
+      try {
+        await tg('sendAnimation', clientPost.build(c.id, c.topic, text));
+        done.push(c);
+        console.log(`[ai-bot] курс для клиентов опубликован в «${c.title}»`);
+      } catch (err) {
+        failed.push(`«${c.title}» — ${err.message}`);
+        console.error(`[ai-bot] курс для клиентов в «${c.title}»:`, err.message);
+      }
+    }
+    return { done, failed };
+  }
+
   /** Раз в день в POST_TIME — курс для клиентов. Повторы — как у сетки. */
   async function clientRates(now = Date.now()) {
     if (lib.thaiTime(now) < POST_TIME) return;
@@ -408,16 +445,7 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
     const due = store.chats().filter((c) => c.post && store.get('post:' + c.id) !== day && (postTry.get(c.id) || 0) <= now);
     if (!due.length) return;
     for (const c of due) postTry.set(c.id, now + MORNING_RETRY_MS);
-    const text = clientPost.caption(sitePrices(), { now, contact: siteContact() });
-    for (const c of due) {
-      try {
-        await tg('sendAnimation', clientPost.build(c.id, c.topic, text));
-        store.set('post:' + c.id, day);
-        console.log(`[ai-bot] курс для клиентов опубликован в «${c.title}»`);
-      } catch (err) {
-        console.error(`[ai-bot] курс для клиентов в «${c.title}»:`, err.message);
-      }
-    }
+    for (const c of (await publish(due, now)).done) store.set('post:' + c.id, day);
   }
 
   async function tick(now = Date.now()) {
@@ -462,7 +490,7 @@ function mount(app, { baseUrl, dbFile, siteContact, sitePrices }) {
         { command: 'ask', description: 'задать вопрос' },
         { command: 'chart', description: 'график QR за две недели' },
         { command: 'grid', description: `сетка сюда в ${GRID_TIME}: on / off` },
-        { command: 'post', description: `курс для клиентов сюда в ${POST_TIME}: on / off` },
+        { command: 'post', description: `курс для клиентов: now — сейчас, on / off — каждый день в ${POST_TIME}` },
         { command: 'smalltalk', description: 'болтовня в чате: on / off' },
         { command: 'help', description: 'что я умею' },
       ];

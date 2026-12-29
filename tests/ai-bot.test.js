@@ -379,6 +379,32 @@ test('нет курса или он устарел — поста нет, пок
   assert.doesNotMatch(posts[0].get('caption'), /ключ/, 'ключи сняты с сайта — нет их и в посте');
 });
 
+test('/post now публикует сразу: из лички — во все группы с курсом, чужому — нет', async () => {
+  const { bot, sent, posts, fail } = makeBot({ roles: { 22: 'member' } });
+  net.site = sitePrices(new Date().toISOString());
+  await bot.handleUpdate(message(dm(OWNER), '/post now'));
+  assert.match(sent.pop().text, /некуда/);
+  await bot.handleUpdate(added(MAIN));
+  await bot.handleUpdate(added(GROUP));
+  await bot.handleUpdate(added(CHANNEL));
+  store.setPost(CHANNEL.id, true);
+  const stranger = { id: 66, username: 'thief' };
+  await bot.handleUpdate(message(dm(stranger), '/post now', stranger));
+  await bot.handleUpdate(message(MAIN, '/post now', { id: 22 }));
+  assert.equal(posts.length, 0);
+  assert.match(sent.pop().text, /менеджеру/);
+  await bot.handleUpdate(message(dm(OWNER), '/post now'));
+  assert.deepEqual(posts.map((f) => [f.get('chat_id'), f.get('message_thread_id')]), [[String(MAIN.id), '5'], [String(CHANNEL.id), null]]);
+  assert.match(sent.pop().text, /Опубликовал: «Kometa Exchange», «Реклама Kometa Exchange»/);
+  // Из самой группы — только в неё и без лишнего ответа клиентам; тема у главной своя
+  await bot.handleUpdate(message(MAIN, '/post now', undefined, { sender_chat: MAIN, is_topic_message: true, message_thread_id: 9 }));
+  assert.deepEqual([posts.length, posts[2].get('message_thread_id'), sent.length], [3, '5', 0]);
+  fail.post = true;
+  await bot.handleUpdate(message(dm(OWNER), '/post now'));
+  assert.match(sent.pop().text, /Не получилось: «Kometa Exchange» — .*сбой/);
+  assert.equal(store.get('post:' + MAIN.id), null, 'ежедневный пост в 15:30 остаётся');
+});
+
 test('/post on включает курс в теме, где написана команда', async () => {
   const { bot, sent, posts } = makeBot({ roles: { 22: 'member' } });
   await bot.handleUpdate(added(GROUP));
