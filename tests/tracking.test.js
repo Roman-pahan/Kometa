@@ -530,15 +530,15 @@ test('в шапке у каждой роли своё: статистика не
   const { navLinks } = commonJs();
   const hrefs = me => Array.from(navLinks(me), ([href]) => href);
 
-  assert.deepEqual(hrefs({ is_admin: 1, role: '' }), ['/', '/cabinet.html', '/admin.html'],
+  assert.deepEqual(hrefs({ is_admin: 1, role: '' }), ['/', '/admin.html'],
     'администратор открывает статистику вкладкой в админке');
-  assert.deepEqual(hrefs({ is_admin: 0, role: 'marketer' }), ['/', '/cabinet.html', '/chat.html', '/marketing.html'],
+  assert.deepEqual(hrefs({ is_admin: 0, role: 'marketer' }), ['/', '/cabinet.html', '/marketing.html'],
     'маркетолога в админку не пускают, его ссылка остаётся');
-  assert.deepEqual(hrefs({ is_admin: 0, role: '' }), ['/', '/cabinet.html', '/chat.html'],
-    'клиент статистики не видит');
-  assert.deepEqual(hrefs(null), ['/'], 'гость тоже');
+  assert.deepEqual(hrefs({ is_admin: 0, role: '' }), ['/', '/cabinet.html'],
+    'клиент статистики не видит, верификация на месте');
+  assert.deepEqual(hrefs(null), ['/', '/cabinet.html'], 'гостю верификация тоже доступна');
   // Обе роли сразу: доступ есть через админку, второй ссылки не нужно
-  assert.deepEqual(hrefs({ is_admin: 1, role: 'marketer' }), ['/', '/cabinet.html', '/admin.html']);
+  assert.deepEqual(hrefs({ is_admin: 1, role: 'marketer' }), ['/', '/admin.html']);
 });
 
 test('экран статистики один и тот же у администратора и маркетолога', () => {

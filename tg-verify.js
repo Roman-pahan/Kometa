@@ -188,6 +188,8 @@ function mount(app, { baseUrl }) {
 module.exports = {
   mount, validateInitData, signInitData, handleUpdate, inlineVerifyCard, webhookSecret, APP_PATH, WEBHOOK_PATH,
   isEnabled: () => !!token(),
+  // Ник бота для ссылок на сайте; пусто, пока бот не подключился
+  username: () => botUsername,
   // Только для тестов: имя бота без похода в Telegram
   _setUsername: (name) => { botUsername = name; },
 };

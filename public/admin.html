@@ -20,7 +20,6 @@
     <section class="section">
       <h2>Панель администратора</h2>
       <div class="tabs mt">
-        <button data-tab="orders" class="active">Заявки</button>
         <button data-tab="clients">Клиенты</button>
         <button data-tab="verify">Верификация <span class="badge new" id="verifyCount" style="display:none">0</span></button>
         <button data-tab="chat">Чат 🔒 <span class="badge new" id="chatCount" style="display:none">0</span></button>
@@ -207,8 +206,8 @@
         <div class="card mt">
           <h2 style="font-size:18px">Бот оператора</h2>
           <p class="muted small mt" id="agentRatesStatus"></p>
-          <p class="muted small">Цены на сайте называет бот: что проверили в Telegram — Т-Банк по стакану,
-            GlobalTrade, маржу — то и стоит на витрине. Чтобы связать их, скопируйте эти две строки
+          <p class="muted small">Цены на сайте называет бот: он считает курс QR СБП, прибавляет вашу маржу
+            и присылает готовые цены на витрину. Чтобы связать их, скопируйте эти две строки
             и вставьте в конец файла <code>.env</code> бота, затем перезапустите бота.</p>
           <pre class="env-block mt" id="agentEnv"></pre>
           <div class="flex">
@@ -273,6 +272,8 @@
   <script>
     const STATUS_OPTIONS = Object.entries(STATUS_LABELS);
 
+    // Вкладки «Заявки» среди кнопок нет: заявки приходят в Telegram. Прежние
+    // открываются по прямой ссылке /admin.html#orders
     const TABS = ['orders', 'clients', 'verify', 'chat', 'directions', 'stats', 'settings'];
 
     // Показать одну вкладку и запомнить её в адресе, чтобы на неё можно было дать ссылку
@@ -289,7 +290,7 @@
     });
 
     // Ссылка вида /admin.html#verify открывает нужную вкладку сразу
-    if (TABS.includes(location.hash.slice(1))) openTab(location.hash.slice(1));
+    openTab(TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'clients');
     window.addEventListener('hashchange', () => openTab(location.hash.slice(1)));
 
     // ---------- Заявки ----------
@@ -685,7 +686,7 @@
 
     // ---------- Курсы и направления ----------
     // Маржа приходит либо одним числом на всё направление, либо по способам
-    // отправки рублей — у QR, Т-Банка и любого банка она своя.
+    // отправки рублей.
     const CHANNEL_SHORT = { qr: 'QR', tbank: 'Т-Банк', bank: 'банк' };
     function marginText(margin) {
       if (!margin) return '—';

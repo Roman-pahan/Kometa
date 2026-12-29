@@ -4,7 +4,7 @@ const os = require('os');
 const crypto = require('crypto');
 const express = require('express');
 const { db, getSetting, setSetting, restoreDefaultDirections } = require('./db');
-const { refreshRates, startAutoRefresh, directionRate, directionChannels, directionMargin, ratesInfo, keysInfo, applyPushedBoard } = require('./rates');
+const { refreshRates, startAutoRefresh, directionRate, directionChannels, directionMargin, ratesInfo, keysInfo, applyPushedBoard, channelVisible } = require('./rates');
 const { sendMail, isConfigured: mailConfigured, diagnose: mailDiagnose } = require('./mailer');
 const { encryptBuffer, decryptBuffer, sealData, verifySeal, hashBuffer } = require('./secure-store');
 const { notifyAdmin, notifyAdminSafe, detectChatId, isConfigured: tgConfigured } = require('./notifier');
@@ -543,8 +543,7 @@ app.get('/api/public', (req, res) => {
   const dirs = db.prepare('SELECT * FROM directions WHERE enabled = 1 ORDER BY sort, id').all();
   const directions = dirs.map(d => {
     const { rate, source, at } = directionRate(d);
-    // Цены по каналам оплаты: у QR, Т-Банка и любого банка они разные,
-    // а через QR тезер не купить вовсе — такого канала там просто нет.
+    // Цены по каналам оплаты, только по тем, что сейчас не скрыты
     const byChannel = directionChannels(d);
     return {
       id: d.id, from_cur: d.from_cur, to_cur: d.to_cur, label: d.label,
@@ -560,10 +559,11 @@ app.get('/api/public', (req, res) => {
         : null,
     };
   });
+  const { updatedAt, hasRates } = ratesInfo();
   res.json({
     directions,
     // Способы отправки рублей и их условия, чтобы сайт писал то же, что оператор
-    payment_channels: Object.entries(PAYMENT_CHANNELS).map(([key, value]) => ({
+    payment_channels: Object.entries(PAYMENT_CHANNELS).filter(([key]) => channelVisible(key)).map(([key, value]) => ({
       key,
       label: value.label,
       requires_verification: value.requires_verification,
@@ -572,7 +572,10 @@ app.get('/api/public', (req, res) => {
     })),
     // Способы выдачи, чтобы форма спрашивала ровно то, что нужно оператору
     payout_types: Object.entries(PAYOUT_TYPES).map(([key, label]) => ({ key, label })),
-    rates: ratesInfo(),
+    // Себестоимость и маржа остаются в админке: эту страницу читает кто угодно
+    rates: { updatedAt, hasRates },
+    // Бот верификации: туда ведёт кнопка на сайте, регистрация в нём не нужна
+    verify_bot: tgVerify.username(),
     site_name: getSetting('site_name'),
     telegram: getSetting('telegram_username'),
   });
@@ -643,7 +646,7 @@ app.post('/api/orders', requireAuth, limitOrders, (req, res) => {
   let channel = '';
   if (dir.from_cur === 'RUB') {
     channel = String(payment_channel || '').trim();
-    const rules = PAYMENT_CHANNELS[channel];
+    const rules = channelVisible(channel) ? PAYMENT_CHANNELS[channel] : null;
     if (!rules) return res.status(400).json({ error: 'Выберите способ отправки рублей' });
     // Не каждый способ подходит каждому направлению: через QR подрядчик
     // выдаёт только баты, тезер этим путём не купить.

@@ -74,6 +74,12 @@ nav.main { display: flex; align-items: center; gap: 16px; }
 nav.main a { color: var(--muted); font-size: 15px; }
 nav.main a:hover { color: var(--text); text-decoration: none; }
 nav.main a.active { color: var(--text); font-weight: 600; }
+/* На телефоне логотип и ссылки в одну строку не помещаются */
+@media (max-width: 640px) {
+  header.site .inner { height: auto; flex-wrap: wrap; gap: 6px 14px; padding-top: 10px; padding-bottom: 10px; }
+  .logo { font-size: 16px; letter-spacing: .1em; }
+  nav.main { gap: 8px 14px; flex-wrap: wrap; }
+}
 
 /* Кнопки */
 .btn {
@@ -132,7 +138,7 @@ h2 { font-size: 24px; margin-bottom: 16px; }
 }
 .hint:hover::after, .hint:focus::after { opacity: 1; visibility: visible; }
 
-/* Окно сверки перед отправкой заявки в Telegram */
+/* Окно поверх страницы */
 .modal {
   display: none; position: fixed; inset: 0; z-index: 50;
   background: rgba(0, 0, 0, .6); padding: 20px;
@@ -145,12 +151,6 @@ h2 { font-size: 24px; margin-bottom: 16px; }
   padding: 20px; box-shadow: 0 20px 60px rgba(0, 0, 0, .5);
 }
 .modal-card h3 { margin-bottom: 8px; }
-.recap {
-  margin: 14px 0; padding: 12px;
-  background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
-  font-size: 13px; line-height: 1.5; white-space: pre-wrap; word-break: break-word;
-  max-height: 40vh; overflow-y: auto;
-}
 .check { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; cursor: pointer; }
 .check input { width: 16px; height: 16px; }
 .modal-actions { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -231,17 +231,10 @@ select.pair-select { font-size: 17px; letter-spacing: .06em; }
   display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 0 18px; align-items: start;
 }
-#orderForm { max-width: 900px; }
-/* Длинному адресу нужна вся строка, короткому имени — нет */
-#orderForm .field.wide { grid-column: 1 / -1; }
-
 /* Кнопка и предупреждения — во всю ширину карточки */
 .calc-actions { margin-top: 16px; display: flex; gap: 12px; flex-wrap: wrap; }
 .calc-actions .btn { min-width: 200px; }
 @media (max-width: 560px) { .calc-actions .btn { width: 100%; } }
-
-/* Предупреждение о верификации: текст сверху, действия отдельной строкой */
-.msg .notice-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
 
 /* Плитки статистики и график по дням */
 .stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
@@ -436,3 +429,53 @@ footer.site { border-top: 1px solid var(--border); margin-top: 60px; padding: 26
 .mt { margin-top: 16px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } h1 { font-size: 26px; } }
+
+/* Заявка по вопросам: на экране всегда один вопрос */
+.wizard { max-width: 720px; scroll-margin-top: 84px; }
+#order, #calc { scroll-margin-top: 76px; }
+.wizard h3 { font-size: 22px; margin: 4px 0 16px; outline: none; }
+.wizard-bar { height: 4px; border-radius: 4px; background: var(--bg2); margin-bottom: 14px; overflow: hidden; }
+.wizard-bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--accent-soft), var(--accent)); transition: width .25s; }
+.wizard-nav { margin-top: 18px; }
+.wizard-result { font-size: 16px; min-height: 26px; }
+.wizard-result b { color: var(--accent-soft); font-size: 20px; }
+.wizard-send { display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0 10px; }
+
+/* Варианты ответа — крупные кнопки: на телефоне по ним легко попасть */
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.choice {
+  display: flex; flex-direction: column; gap: 4px; text-align: left;
+  padding: 16px 18px; border-radius: 12px; border: 1px solid var(--border);
+  background: var(--bg2); color: var(--text); font: inherit; cursor: pointer;
+  transition: border-color .15s, background .15s;
+}
+.choice b { font-size: 17px; }
+.choice span { font-size: 13px; color: var(--muted); }
+.choice:hover, .choice:focus-visible { border-color: var(--accent); outline: none; }
+.choice.active { border-color: var(--accent); background: rgba(46, 123, 255, .12); }
+
+/* Прошлая заявка, которую можно повторить */
+.repeat {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 12px 14px; margin-bottom: 16px; border-radius: 12px;
+  border: 1px dashed var(--border); background: rgba(46, 123, 255, .06);
+}
+.repeat > div { flex: 1; min-width: 160px; display: flex; flex-direction: column; }
+
+/* Сверка: подпись, ответ и возврат к вопросу */
+.review > div { display: flex; gap: 12px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.review dt { flex: 0 0 110px; color: var(--muted); font-size: 14px; }
+.review dd { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.review + p { margin-top: 12px; }
+button.link { background: none; border: 0; padding: 4px 0; color: var(--accent); font: inherit; font-size: 14px; cursor: pointer; }
+button.link:hover { text-decoration: underline; }
+.rules { margin: 12px 0 18px 20px; line-height: 1.6; }
+.rules li + li { margin-top: 8px; }
+@media (max-width: 480px) {
+  .card.wizard { padding: 18px 16px; }
+  .wizard-send .btn, .wizard-nav .btn { flex: 1 1 100%; }
+  /* Главная кнопка сверху, «Назад» под ней */
+  .wizard-nav { flex-direction: column-reverse; align-items: stretch; }
+  .review > div { flex-wrap: wrap; gap: 2px 12px; }
+  .review dt { flex: 1 1 100%; }
+}

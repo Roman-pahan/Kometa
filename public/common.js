@@ -34,10 +34,9 @@ function trackClicks() {
     const el = e.target.closest('a, button');
     if (!el) return;
     const href = (el.getAttribute('href') || '');
-    if (/t\.me\//.test(href)) return trackEvent('telegram_click');
-    // recapSendBtn здесь нет намеренно: это уже уход в Telegram, а не намерение
-    // посчитать обмен, и событие для него отправляется своё, на самой кнопке.
-    if (['createOrderBtn', 'submitOrderBtn'].includes(el.id) || href === '#calc') {
+    // Переход к оператору, а не в бота верификации: это разные вещи
+    if (/t\.me\//.test(href)) return /[?&]start=verify/.test(href) ? undefined : trackEvent('telegram_click');
+    if (el.id === 'createOrderBtn' || ['#calc', '#order'].includes(href)) {
       trackEvent('exchange_click');
     }
   }, true);
@@ -126,14 +125,17 @@ async function applySiteName() {
 // Ссылки шапки по правам. Статистика у каждого в одном месте: у администратора
 // это вкладка в админке, у маркетолога, которого в админку не пускают, — своя страница.
 function navLinks(me) {
+  //
+  // Заявок и чата на сайте нет: обмен обсуждают в Telegram, на сайте — курс и верификация.
   const links = [['/', 'Обмен', 'index']];
-  if (!me) return links;
-  links.push(['/cabinet.html', 'Мои заявки', 'cabinet']);
-  if (!me.is_admin) links.push(['/chat.html', 'Чат 🔒', 'chat']);
-  if (me.is_admin) links.push(['/admin.html', 'Админка', 'admin']);
-  else if (me.role === 'marketer') links.push(['/marketing.html', 'Статистика', 'marketing']);
+  if (!me || !me.is_admin) links.push(['/cabinet.html', 'Верификация', 'cabinet']);
+  if (me && me.is_admin) links.push(['/admin.html', 'Админка', 'admin']);
+  else if (me && me.role === 'marketer') links.push(['/marketing.html', 'Статистика', 'marketing']);
   return links;
 }
+
+// Бот верификации: открывает форму прямо в Telegram, без регистрации на сайте
+const verifyBotLink = username => `https://t.me/${encodeURIComponent(username)}?start=verify`;
 
 // Отрисовка шапки с учётом авторизации
 async function renderHeader(active) {
@@ -148,7 +150,7 @@ async function renderHeader(active) {
     html += `<span class="muted small">${esc(me.email)}</span>`;
     html += `<button class="btn small" id="logoutBtn">Выйти</button>`;
   } else {
-    html += `<a href="/auth.html" class="btn small primary">Войти</a>`;
+    html += `<a href="/auth.html" class="btn small">Войти</a>`;
   }
   nav.innerHTML = html;
   const btn = document.getElementById('logoutBtn');

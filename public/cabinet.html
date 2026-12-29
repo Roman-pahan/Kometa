@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Мои заявки — Kometa Exchange</title>
+  <title>Верификация — Kometa Exchange</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <meta name="theme-color" content="#080E22">
   <link rel="stylesheet" href="/styles.css">
@@ -19,7 +19,22 @@
   <main class="container">
     <section class="section">
       <h2>Верификация</h2>
-      <div class="card mt" id="verifyCard">
+      <p class="muted small">Нужна, чтобы отправлять рубли. Для обмена криптовалюты не требуется.</p>
+
+      <!-- Гостю: бот без регистрации или вход на сайт -->
+      <div class="card mt" id="verifyGuest" style="display:none">
+        <div id="verifyBotBlock" style="display:none">
+          <p>Быстрее всего — в Telegram: регистрация и почта не нужны.</p>
+          <a class="btn primary mt" id="verifyBotBtn" href="#" target="_blank" rel="noopener">🔐 Пройти в Telegram</a>
+          <p class="muted small mt">Или <a href="/auth.html?next=%2Fcabinet.html">войдите на сайт</a> и пройдите проверку здесь.</p>
+        </div>
+        <div id="verifyLoginBlock" style="display:none">
+          <p>Войдите или зарегистрируйтесь, чтобы пройти проверку.</p>
+          <a class="btn primary mt" href="/auth.html?next=%2Fcabinet.html">Войти</a>
+        </div>
+      </div>
+
+      <div class="card mt" id="verifyCard" style="display:none">
         <div class="flex">
           <span>Статус: <span class="badge" id="verifyBadge">…</span></span>
           <span class="muted small" id="verifySubmitted"></span>
@@ -69,24 +84,6 @@
       </div>
     </section>
 
-    <section class="section">
-      <div class="flex">
-        <h2>Мои заявки</h2>
-        <span class="grow"></span>
-        <a class="btn primary small" href="/#calc">+ Новая заявка</a>
-      </div>
-      <div class="card mt">
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th>№</th><th>Дата</th><th>Направление</th><th>Отдаёте</th><th>Получаете</th><th>Курс</th><th>Статус</th><th>Комментарий оператора</th><th></th></tr>
-            </thead>
-            <tbody id="ordersBody"></tbody>
-          </table>
-        </div>
-        <p class="muted mt" id="emptyNote" style="display:none">Заявок пока нет. <a href="/#calc">Создать первую</a></p>
-      </div>
-    </section>
   </main>
 
   <script src="/common.js"></script>
@@ -179,47 +176,17 @@
       } catch (e) { showMsg(msg, e.message); }
     };
 
-    // ---------- Заявки ----------
-
-    // Убрать из кабинета можно только отработавшую заявку: пока сделка идёт,
-    // запись о ней нужна и оператору
-    const canDelete = o => ['done', 'cancelled'].includes(o.status);
-
-    async function loadOrders() {
-      const { orders } = await api('/api/orders');
-      const body = document.getElementById('ordersBody');
-      document.getElementById('emptyNote').style.display = orders.length ? 'none' : 'block';
-      body.innerHTML = orders.map(o => `
-        <tr data-id="${o.id}">
-          <td>${o.id}</td>
-          <td>${fmtDate(o.created_at)}</td>
-          <td>${esc(o.direction_label)}</td>
-          <td>${fmtAmount(o.amount_from)} ${esc(cur(o.from_cur))}</td>
-          <td>${fmtAmount(o.amount_to)} ${esc(cur(o.to_cur))}</td>
-          <td>${fmtRate(o.rate)}</td>
-          <td><span class="badge ${esc(o.status)}">${STATUS_LABELS[o.status] || esc(o.status)}</span></td>
-          <td class="muted">${esc(o.admin_comment || '')}</td>
-          <td>${canDelete(o) ? '<button class="btn small danger deleteBtn">Удалить</button>' : ''}</td>
-        </tr>
-      `).join('');
-
-      body.querySelectorAll('.deleteBtn').forEach(btn => {
-        btn.onclick = async () => {
-          const id = btn.closest('tr').dataset.id;
-          if (!confirm(`Убрать заявку №${id} из истории?\n\nОна исчезнет из вашего кабинета. Отменить это нельзя.`)) return;
-          try {
-            await api('/api/orders/' + id, 'DELETE');
-            await loadOrders();
-          } catch (e) { alert(e.message); }
-        };
-      });
-    }
-
     async function init() {
       const me = await renderHeader('cabinet');
-      if (!me) { location.href = '/auth.html?next=' + encodeURIComponent('/cabinet.html'); return; }
-      loadVerification();
-      await loadOrders();
+      if (!me) {
+        document.getElementById('verifyGuest').style.display = 'block';
+        const { verify_bot } = await api('/api/public').catch(() => ({}));
+        if (verify_bot) document.getElementById('verifyBotBtn').href = verifyBotLink(verify_bot);
+        document.getElementById(verify_bot ? 'verifyBotBlock' : 'verifyLoginBlock').style.display = 'block';
+        return;
+      }
+      document.getElementById('verifyCard').style.display = 'block';
+      await loadVerification();
     }
     init();
   </script>

@@ -25,6 +25,12 @@ let clientRates = null;
 // Клиент присылает рубли одним из трёх способов, и каждый стоит по-своему.
 let channelRates = null;
 
+// Каналы приёма рублей, которые сейчас скрыты: Т-Банк и «любой банк» (GlobalTrade).
+// С 29.12.2026 рубли принимаем только через QR СБП. Чтобы вернуть канал, нужно
+// убрать его отсюда и включить в боте (ACTIVE_RUB_CHANNELS в rules/deal_rules.py).
+const HIDDEN_CHANNELS = new Set(['tbank', 'bank']);
+const channelVisible = channel => !HIDDEN_CHANNELS.has(channel);
+
 // Валюты, себестоимость которых известна от бота: батовая нога от биржи,
 // рублёвая от Т-Банка, юаневая от стакана. USDT тут всегда — он единица счёта.
 //
@@ -118,8 +124,10 @@ function mergeChannelRates(fresh, receivedAt) {
   const merged = { ...(channelRates || {}) };
   for (const key of PERISHABLE_DIRECTIONS) delete merged[key];
   for (const [direction, byChannel] of Object.entries(fresh || {})) {
-    const kept = { ...(merged[direction] || {}) };
+    // Цена скрытого канала в запасе не нужна: к его возвращению она устареет
+    const kept = Object.fromEntries(Object.entries(merged[direction] || {}).filter(([channel]) => channelVisible(channel)));
     for (const [channel, value] of Object.entries(byChannel || {})) {
+      if (!channelVisible(channel)) continue;
       const rate = Number(value);
       if (Number.isFinite(rate) && rate > 0) kept[channel] = { rate, at: receivedAt };
     }
@@ -247,7 +255,7 @@ function pushedRate(dir) {
 function directionMargin(dir) {
   if (!marketMargins) return null;
   const m = marketMargins;
-  const num = value => (Number.isFinite(Number(value)) ? Number(value) : null);
+  const num = value => (value != null && Number.isFinite(Number(value)) ? Number(value) : null);
   const pair = `${dir.from_cur}_${dir.to_cur}`;
 
   // Юань: своя маржа на всех трёх путях, рублёвый и батовый берутся по себестоимости
@@ -258,11 +266,11 @@ function directionMargin(dir) {
   if ((dir.from_cur === 'THB' && dir.to_cur === 'USDT') || pair === 'USDT_THB') return { all: num(m.thb_usdt) };
   // Рубли клиента: у каждого способа отправки своя наценка
   if (dir.from_cur === 'RUB') {
-    const qr = [num(m.qr1), num(m.qr2)].filter(v => v !== null);
-    const byChannel = { tbank: num(m.tbank), bank: num(m.global) };
-    // Через QR тезер не купить, поэтому канал добавляем только там, где он есть
-    if (dir.to_cur === 'THB' && qr.length) byChannel.qr = Math.min(...qr);
-    return byChannel;
+    // У продажи тезера по QR маржа своя, не батовая
+    const qr = (dir.to_cur === 'USDT' ? [m.usdt_qr] : [m.qr1, m.qr2]).map(num).filter(v => v !== null);
+    const byChannel = { tbank: num(m.tbank), bank: num(m.global), qr: qr.length ? Math.min(...qr) : null };
+    const visible = Object.entries(byChannel).filter(([channel, value]) => channelVisible(channel) && value !== null);
+    return visible.length ? Object.fromEntries(visible) : null;
   }
   return null;
 }
@@ -278,6 +286,7 @@ function directionChannels(dir) {
   // Оставляем только каналы с пригодной ценой.
   const usable = {};
   for (const [channel, value] of Object.entries(saved)) {
+    if (!channelVisible(channel)) continue;
     const rate = Number(value && value.rate);
     if (Number.isFinite(rate) && rate > 0) usable[channel] = { rate, at: value.at || null };
   }
@@ -303,7 +312,7 @@ function directionRate(dir, channel) {
 
   if (mode === 'margin') {
     // Себестоимость — тот самый справочный кросс-курс из присланных ботом
-    // ног: батовой от биржи, рублёвой от Т-Банка, юаневой от стакана.
+    // ног: батовой от биржи, рублёвой от приёмки рублей, юаневой от стакана.
     const percent = Number(dir.markup_pct);
     const realCost = hasRealCost(dir.from_cur) && hasRealCost(dir.to_cur);
     if (base && realCost && Number.isFinite(percent) && percent >= 0 && percent < 100) {
@@ -322,6 +331,15 @@ function directionRate(dir, channel) {
     return { rate: null, source: 'channel_unavailable', base, at: null };
   }
   const pushed = pushedRate(dir);
+  // Лучшая цена направления приходит одним числом и могла сложиться по каналу,
+  // который сейчас скрыт. Поэтому там, где цены разделены по каналам, лучшую
+  // берём из видимых, а если видимых нет — называем курс в чате.
+  if (dir.from_cur === 'RUB' && channelRates && channelRates[`${dir.from_cur}_${dir.to_cur}`]) {
+    const best = Object.values(byChannel || {}).sort((a, b) => b.rate - a.rate)[0];
+    if (!best) return { rate: null, source: 'on_request', base, at: null };
+    // Набор без разбивки по каналам свежее — значит, верить надо ему
+    if (!pushed || String(best.at) >= String(pushed.at)) return { rate: best.rate, source: 'bot', base, at: best.at };
+  }
   if (pushed) return { rate: pushed.rate, source: 'bot', base, at: pushed.at };
   // Направление, которое стол не котирует, честно считается «по запросу»
   return { rate: null, source: 'on_request', base, at: null };
@@ -338,4 +356,4 @@ function ratesInfo() {
   return { updatedAt: at, hasRates: !!(clientRates || baseRates), market: marketInfo };
 }
 
-module.exports = { refreshRates, startAutoRefresh, directionRate, directionChannels, directionMargin, crossRate, ratesInfo, keysInfo, applyPushedBoard };
+module.exports = { refreshRates, startAutoRefresh, directionRate, directionChannels, directionMargin, crossRate, ratesInfo, keysInfo, applyPushedBoard, channelVisible };

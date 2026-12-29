@@ -234,7 +234,10 @@ test('сайт показывает ровно ту цену, которую н�
 
   // Возраст цены — это момент проверки курса оператором
   assert.ok(data.rates.updatedAt, 'время проверки приходит вместе с ценой');
-  assert.equal(data.rates.market.source, 'bot');
+  // Себестоимость и маржу посторонний видеть не должен — они только в админке
+  assert.deepEqual(Object.keys(data.rates).sort(), ['hasRates', 'updatedAt']);
+  const inside = (await asAdmin('/api/admin/directions')).data.rates;
+  assert.equal(inside.market.source, 'bot');
 });
 
 test('направления, которые стол не котирует, остаются по запросу', async () => {
@@ -279,33 +282,32 @@ test('ручной курс из админки старше цены бота',
     'и пустой курс возвращает направление боту');
 });
 
-test('у каждого способа отправки свой курс, а тезер через QR не купить', async () => {
-  // Бот присылает цены по каналам вместе с лучшей ценой направления.
-  await json('/api/agent/rates', {
-    method: 'POST',
-    headers: { 'X-Agent-Token': AGENT_TOKEN },
-    body: JSON.stringify({
-      ...BOARD,
-      client_channels: {
-        // Баты можно купить всеми тремя способами
-        RUB_THB: { qr: 1 / 2.83, tbank: 1 / 2.85, bank: 1 / 2.88 },
-        // Тезер — только двумя: подрядчик QR выдаёт лишь баты
-        RUB_USDT: { tbank: 1 / 97.92, bank: 1 / 98.5 },
-      },
-    }),
+test('на витрине только QR: Т-Банк и любой банк скрыты, даже если их цена лучше', async () => {
+  // Набор прежнего бота, с ценами всех каналов
+  const push = client_channels => json('/api/agent/rates', {
+    method: 'POST', headers: { 'X-Agent-Token': AGENT_TOKEN }, body: JSON.stringify({ ...BOARD, client_channels }),
+  });
+  await push({
+    RUB_THB: { qr: 1 / 2.86, tbank: 1 / 2.83, bank: 1 / 2.88 },
+    RUB_USDT: { tbank: 1 / 97.92, bank: 1 / 98.5 },
   });
 
-  const dirs = (await json('/api/public')).data.directions;
-  const thb = dirOf(dirs, 'RUB', 'THB');
-  // Все три способа приходят на витрину со своими ценами.
-  assert.deepEqual(Object.keys(thb.channel_rates).sort(), ['bank', 'qr', 'tbank']);
-  assert.equal(Number((1 / thb.channel_rates.qr).toFixed(2)), 2.83);
-  assert.equal(Number((1 / thb.channel_rates.bank).toFixed(2)), 2.88);
+  let data = (await json('/api/public')).data;
+  const thb = dirOf(data.directions, 'RUB', 'THB');
+  assert.deepEqual(Object.keys(thb.channel_rates), ['qr']);
+  assert.equal(Number((1 / thb.rate).toFixed(2)), 2.86, 'цена скрытого канала на витрину не попадает');
+  assert.deepEqual(data.payment_channels.map(c => c.key), ['qr']);
 
-  // В направлении на тезер способа qr нет вовсе.
-  const usdt = dirOf(dirs, 'RUB', 'USDT');
-  assert.deepEqual(Object.keys(usdt.channel_rates).sort(), ['bank', 'tbank']);
-  assert.equal(usdt.channel_rates.qr, undefined);
+  // Без единого видимого канала цены нет: курс называют в чате
+  const usdt = dirOf(data.directions, 'RUB', 'USDT');
+  assert.equal(usdt.rate, null);
+  assert.equal(usdt.on_request, true);
+
+  // Нынешний бот присылает один QR — тогда цена есть и у тезера
+  await push({ RUB_THB: { qr: 1 / 2.86 }, RUB_USDT: { qr: 1 / 88.3 } });
+  data = (await json('/api/public')).data;
+  assert.equal(Number((1 / dirOf(data.directions, 'RUB', 'USDT').rate).toFixed(2)), 88.3);
+  assert.doesNotMatch(JSON.stringify(data), /tbank|global|Т-Банк|margin|market/i, 'скрытое не видно и в данных');
 });
 
 test('курс держится, пока бот не пришлёт новый, а юань живёт только свежим', async () => {
@@ -375,17 +377,17 @@ test('в карточке направления видна маржа, кото
     headers: { 'X-Agent-Token': AGENT_TOKEN },
     body: JSON.stringify({
       ...BOARD,
-      margins: { qr1: 3, qr2: 2.5, tbank: 2, global: 1.8, rub_sale: 2.2, cny_sale: 4, thb_usdt: 1.5 },
+      margins: { qr1: null, qr2: 2.5, usdt_qr: 2, tbank: null, global: 1.8, rub_sale: 2.2, cny_sale: 4, thb_usdt: 1.5 },
     }),
   });
 
   const { data } = await asAdmin('/api/admin/directions');
   const find = (from, to) => data.directions.find(d => d.from_cur === from && d.to_cur === to);
 
-  // Рубли клиента: у каждого способа отправки своя наценка, по QR берём дешёвую
-  assert.deepEqual(find('RUB', 'THB').margin, { tbank: 2, bank: 1.8, qr: 2.5 });
-  // Через QR тезер не купить — и канала в марже нет
-  assert.deepEqual(find('RUB', 'USDT').margin, { tbank: 2, bank: 1.8 });
+  // Рубли клиента: только QR, скрытых каналов нет. Пустая маржа — это «нет», а не ноль
+  assert.deepEqual(find('RUB', 'THB').margin, { qr: 2.5 });
+  // У продажи тезера по QR маржа своя
+  assert.deepEqual(find('RUB', 'USDT').margin, { qr: 2 });
   // Остальные направления идут одной цифрой
   assert.deepEqual(find('THB', 'RUB').margin, { all: 2.2 });
   assert.deepEqual(find('THB', 'USDT').margin, { all: 1.5 });

@@ -21,7 +21,8 @@
       <h1>Мы всегда на Вашей <span>орбите</span></h1>
       <p class="tagline">₽ · ฿ · ₮ · ¥ — курс считается в момент заявки</p>
       <div class="flex mt">
-        <a class="btn primary" href="#calc">Рассчитать обмен</a>
+        <a class="btn primary" href="#order">Оставить заявку</a>
+        <button class="btn" type="button" id="repeatBtnTop" style="display:none">🔁 Повторить заявку</button>
         <a class="btn" id="tgBtnTop" href="#" target="_blank" rel="noopener">✈️ Написать в Telegram</a>
       </div>
     </section>
@@ -30,6 +31,12 @@
       <h2>Текущие курсы</h2>
       <p class="muted small" id="ratesUpdated"></p>
       <div class="rates-grid mt" id="ratesGrid"></div>
+    </section>
+
+    <section class="section" id="order">
+      <h2>Заявка на баты</h2>
+      <!-- Вопросы по одному рисует order-wizard.js -->
+      <div class="card wizard" id="wizard"></div>
     </section>
 
     <section class="section" id="calc">
@@ -49,11 +56,6 @@
               </span>
             </label>
             <p class="muted small" id="limitsLine"></p>
-            <label class="field" id="channelField" style="display:none">
-              <span>Как отправите рубли</span>
-              <select id="channelSelect"></select>
-            </label>
-            <p class="muted small" id="channelNote"></p>
           </div>
 
           <div class="calc-side calc-out">
@@ -63,72 +65,8 @@
           </div>
         </div>
 
-        <!-- Предупреждения и кнопка идут во всю ширину, под обеими колонками -->
-        <div class="msg" id="verifyNotice" style="display:none"></div>
         <div class="calc-actions">
-          <button class="btn success" id="createOrderBtn">Оставить заявку</button>
-        </div>
-
-        <!-- Форма заявки (раскрывается) -->
-        <div id="orderForm" style="display:none" class="mt">
-          <hr style="border-color: var(--border); margin-bottom: 18px;">
-          <div class="form-grid">
-            <label class="field">
-              <span>Ваш Telegram для связи *</span>
-              <input type="text" id="orderContact" placeholder="@username">
-            </label>
-            <label class="field">
-              <span>Как получить деньги <span class="hint" data-hint="Перевод — пришлём на счёт или карту. Доставка — привезём наличные, тогда укажите адрес. Банкомат — снимете наличные сами.">?</span></span>
-              <select id="orderPayout"></select>
-            </label>
-          </div>
-
-          <p class="muted small mt">
-            Реквизиты получателя <span class="hint" data-hint="Заполните то, что знаете. Ничего страшного, если чего-то нет: оператор уточнит недостающее в чате перед обменом.">?</span>
-            — все поля необязательные
-          </p>
-          <div class="form-grid">
-            <label class="field">
-              <span>Имя и фамилия получателя</span>
-              <input type="text" id="orderRecipientName" placeholder="Иван Иванов">
-            </label>
-            <label class="field">
-              <span>Банк <span class="hint" data-hint="Название банка или кошелька, куда придут деньги: Т-Банк, Kasikorn и так далее.">?</span></span>
-              <input type="text" id="orderRecipientBank" placeholder="Т-Банк, Kasikorn">
-            </label>
-            <label class="field">
-              <span>Номер карты или счёта <span class="hint" data-hint="Для рублей — номер карты. Для батов и юаней — номер счёта или привязанный к кошельку телефон.">?</span></span>
-              <input type="text" id="orderRecipientAccount" placeholder="2200 ... / 123-4-56789-0">
-            </label>
-            <label class="field">
-              <span>Фото реквизитов <span class="hint" data-hint="Можно приложить скриншот с реквизитами. Файл хранится в зашифрованном виде и виден только оператору.">?</span></span>
-              <input type="file" id="orderAttachment" accept="image/*">
-            </label>
-          </div>
-
-          <div class="form-grid" id="deliveryFields" style="display:none">
-            <label class="field">
-              <span>Адрес доставки</span>
-              <input type="text" id="orderDeliveryAddress" placeholder="Город, улица, дом, этаж">
-            </label>
-            <label class="field">
-              <span>Ссылка на карту или гео <span class="hint" data-hint="Ссылка из Google Maps или координаты — так курьер найдёт вас быстрее.">?</span></span>
-              <input type="text" id="orderDeliveryGeo" placeholder="https://maps.app.goo.gl/... или 12.9236, 100.8825">
-            </label>
-          </div>
-
-          <div class="form-grid">
-            <label class="field">
-              <span>Дополнительно о реквизитах</span>
-              <input type="text" id="orderRequisites" placeholder="Что-то, что важно знать оператору">
-            </label>
-            <label class="field">
-              <span>Комментарий</span>
-              <input type="text" id="orderComment" placeholder="Что-то ещё, что нам стоит знать">
-            </label>
-          </div>
-          <div class="msg" id="orderMsg"></div>
-          <button class="btn primary" id="submitOrderBtn">Отправить заявку</button>
+          <a class="btn success" id="createOrderBtn" href="#order">Оставить заявку</a>
         </div>
       </div>
     </section>
@@ -136,10 +74,10 @@
     <section class="section">
       <h2>Как это работает</h2>
       <div class="steps">
-        <div class="step"><div class="num">1</div><b>Рассчитайте сумму</b><p class="muted small">Выберите направление и введите сумму — курс обновляется автоматически.</p></div>
-        <div class="step"><div class="num">2</div><b>Оставьте заявку</b><p class="muted small">Зарегистрируйтесь и отправьте заявку с вашим Telegram.</p></div>
-        <div class="step"><div class="num">3</div><b>Мы свяжемся с вами</b><p class="muted small">Оператор напишет в Telegram, подтвердит курс и реквизиты.</p></div>
-        <div class="step"><div class="num">4</div><b>Обмен выполнен</b><p class="muted small">Статус заявки отслеживается в личном кабинете.</p></div>
+        <div class="step"><div class="num">1</div><b>Ответьте на вопросы</b><p class="muted small">Что меняете, сколько и как получить деньги. Регистрация не нужна.</p></div>
+        <div class="step"><div class="num">2</div><b>Отправьте заявку в Telegram</b><p class="muted small">Текст уже готов — останется нажать «Отправить» в чате с оператором.</p></div>
+        <div class="step"><div class="num">3</div><b>Оператор подтвердит</b><p class="muted small">Назовёт точный курс и реквизиты. Для оплаты рублями нужна верификация.</p></div>
+        <div class="step"><div class="num">4</div><b>Получите деньги</b><p class="muted small">Через банкомат, доставкой или переводом.</p></div>
       </div>
     </section>
   </main>
@@ -152,30 +90,24 @@
     </div>
   </footer>
 
-  <!-- Сверка перед отправкой в Telegram: окно верхнего уровня, поэтому
-       оно показывается независимо от того, раскрыта форма заявки или нет -->
-  <div class="modal" id="recapModal" role="dialog" aria-modal="true" aria-labelledby="recapTitle">
+  <!-- Условия оплаты рублями: заявку можно оставить и без верификации,
+       но человек должен узнать о ней до того, как соберётся платить -->
+  <div class="modal" id="rublesModal" role="dialog" aria-modal="true" aria-labelledby="rublesTitle">
     <div class="modal-card">
-      <h3 id="recapTitle">Проверьте данные</h3>
-      <p class="muted small">
-        Сейчас откроется чат в Telegram, текст заявки уже будет вставлен —
-        вам останется только нажать «Отправить». Перед этим сверьте, пожалуйста,
-        реквизиты: деньги уйдут строго по ним.
-      </p>
-      <pre id="recapText" class="recap"></pre>
-      <label class="check">
-        <input type="checkbox" id="recapConfirm">
-        <span>Я проверил реквизиты, они верные</span>
-      </label>
+      <h3 id="rublesTitle">Оплата рублями</h3>
+      <ul class="rules">
+        <li id="rublesVerify">Чтобы отправить рубли, <b>строго необходимо пройти верификацию</b>. Заявку можно оставить и до неё.</li>
+        <li>Отправляйте рубли <b>строго со своего счёта</b>.</li>
+      </ul>
       <div class="modal-actions">
-        <button class="btn" type="button" id="recapCopyBtn">Скопировать текст</button>
-        <button class="btn success" type="button" id="recapSendBtn" disabled>Открыть Telegram</button>
+        <a class="btn" id="rublesVerifyBtn" href="/cabinet.html" target="_blank" rel="noopener">🔐 Пройти верификацию</a>
+        <button class="btn primary" type="button" id="rublesOkBtn">Понятно, продолжить</button>
       </div>
-      <p class="muted small" id="recapHint"></p>
     </div>
   </div>
 
   <script src="/common.js"></script>
+  <script src="/order-wizard.js"></script>
   <script>
     let PUB = { directions: [] };
     let me = null;
@@ -185,126 +117,26 @@
       return PUB.directions.find(d => d.id === id) || null;
     }
 
-    // Клиент, отказавшийся от верификации, больше не видит оплату по QR
-    let qrHidden = false;
-
-    // Сверка после создания заявки: текст показывается целиком, и только
-    // после подтверждения открывается чат с уже вставленным сообщением
-    function openRecap(order) {
-      const modal = document.getElementById('recapModal');
-      const confirm = document.getElementById('recapConfirm');
-      const send = document.getElementById('recapSendBtn');
-      const hint = document.getElementById('recapHint');
-      const tg = String(order.telegram || PUB.telegram || '').replace(/^@/, '');
-
-      document.getElementById('recapText').textContent = order.recap || '';
-      confirm.checked = false;
-      send.disabled = true;
-      hint.textContent = tg ? '' : 'Telegram оператора не указан — скопируйте текст и отправьте вручную.';
+    // Окно про верификацию и свой счёт. Ждём, пока человек его закроет.
+    function rublesNotice() {
+      const modal = document.getElementById('rublesModal');
+      const ok = document.getElementById('rublesOkBtn');
+      const approved = !!me && me.verify_status === 'approved';
+      // Уже проверенному напоминаем только про свой счёт
+      document.getElementById('rublesVerifyBtn').style.display = approved ? 'none' : '';
+      if (approved) document.getElementById('rublesVerify').textContent = '✅ Верификация у вас пройдена.';
       modal.classList.add('open');
-
-      confirm.onchange = () => { send.disabled = !confirm.checked; };
-
-      document.getElementById('recapCopyBtn').onclick = async () => {
-        try {
-          await navigator.clipboard.writeText(order.recap || '');
-          hint.textContent = 'Текст скопирован.';
-        } catch (_) {
-          hint.textContent = 'Скопируйте текст вручную: выделите его и нажмите Ctrl+C.';
-        }
-      };
-
-      send.onclick = () => {
-        if (!confirm.checked) return;
-        // Уход в Telegram записывается здесь руками: чат открывается через
-        // window.open, а не по ссылке, поэтому общий перехватчик кликов его
-        // не видит. Без этой строки самый ценный переход — клиент с готовой
-        // заявкой — не попадал бы в статистику переходов вообще.
-        trackEvent('telegram_click');
-        // Текст уходит в поле ввода чата — клиенту остаётся нажать «Отправить»
-        if (tg) window.open(`https://t.me/${encodeURIComponent(tg)}?text=${encodeURIComponent(order.recap || '')}`, '_blank', 'noopener');
-        modal.classList.remove('open');
-        location.href = '/cabinet.html';
-      };
-    }
-
-    // Читает приложенное фото как data-URL, чтобы отправить его вместе с заявкой
-    function readAttachment() {
-      const file = document.getElementById('orderAttachment').files[0];
-      if (!file) return Promise.resolve(null);
-      if (!file.type.startsWith('image/')) return Promise.reject(new Error('Прикрепить можно только картинку'));
-      if (file.size > 10 * 1024 * 1024) return Promise.reject(new Error('Файл больше 10 МБ'));
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(new Error('Не удалось прочитать файл'));
-        reader.readAsDataURL(file);
-      });
-    }
-
-    // Список способов отправки. QR исчезает, если клиент от него отказался,
-    // а также там, где стол этим путём не работает: тезер через QR не купить.
-    function renderChannels() {
-      const select = document.getElementById('channelSelect');
-      const chosen = select.value;
-      const dir = currentDir();
-      const allowed = dir && dir.channel_rates ? Object.keys(dir.channel_rates) : null;
-      const list = (PUB.payment_channels || [])
-        .filter(c => !(qrHidden && c.requires_verification))
-        .filter(c => !allowed || allowed.includes(c.key));
-      select.innerHTML = list.map(c => `<option value="${esc(c.key)}">${esc(c.label)}</option>`).join('');
-      // Возвращаем прежний выбор, если он ещё в списке
-      if (list.some(c => c.key === chosen)) select.value = chosen;
-    }
-
-    // Адрес и гео нужны только при доставке
-    function applyPayoutRules() {
-      const isDelivery = document.getElementById('orderPayout').value === 'delivery';
-      document.getElementById('deliveryFields').style.display = isDelivery ? 'grid' : 'none';
-    }
-
-    // Способ отправки рублей спрашивается только там, где клиент платит рублями
-    function currentChannel() {
-      const key = document.getElementById('channelSelect').value;
-      return (PUB.payment_channels || []).find(c => c.key === key) || null;
-    }
-
-    function isVerified() {
-      return !!me && me.verify_status === 'approved';
-    }
-
-    // Оплата по QR идёт через подрядчика, который принимает деньги только от
-    // проверенного отправителя: без верификации такую заявку создать нельзя
-    function applyChannelRules() {
-      const dir = currentDir();
-      const needsChannel = !!dir && dir.from_cur === 'RUB';
-      const channel = needsChannel ? currentChannel() : null;
-      const notice = document.getElementById('verifyNotice');
-      const note = document.getElementById('channelNote');
-      document.getElementById('channelField').style.display = needsChannel ? 'block' : 'none';
-      note.textContent = channel ? (channel.note || '') +
-        (channel.min_rub ? (channel.note ? ' · ' : '') + 'от ' + fmtAmount(channel.min_rub) + ' RUB' : '') : '';
-      const blocked = !!channel && channel.requires_verification && !isVerified();
-      notice.className = 'msg warn';
-      notice.style.display = blocked ? 'block' : 'none';
-      if (blocked) {
-        notice.innerHTML = `Для этого способа нужна верификация: паспорт и фото лица.
-          <span class="notice-actions">
-            <a class="btn small primary" href="/cabinet.html">Пройти верификацию</a>
-            <button class="btn small" type="button" id="withoutVerifyBtn">Выбрать другой способ</button>
-          </span>`;
-        document.getElementById('withoutVerifyBtn').onclick = () => {
-          // QR убирается из списка совсем: клиент выбрал обмен без верификации
-          qrHidden = true;
-          renderChannels();
-          recalc();
+      ok.focus();
+      return new Promise(resolve => {
+        const close = () => {
+          modal.classList.remove('open');
+          document.removeEventListener('keydown', onKey);
+          resolve();
         };
-      }
-      // Кнопки блокируются, но сам расчёт остаётся виден
-      document.getElementById('createOrderBtn').disabled = blocked;
-      const submit = document.getElementById('submitOrderBtn');
-      if (submit) submit.disabled = blocked;
-      return blocked;
+        const onKey = e => { if (e.key === 'Escape') close(); };
+        document.addEventListener('keydown', onKey);
+        ok.onclick = close;
+      });
     }
 
     function recalc() {
@@ -313,45 +145,36 @@
       const out = document.getElementById('amountTo');
       const rateLine = document.getElementById('rateLine');
       const limits = document.getElementById('limitsLine');
-      // Список способов зависит от направления, а направление меняют и мимо
-      // выпадающего списка — щелчком по карточке курса. Поэтому пересобираем
-      // список здесь, а не только по onchange.
-      renderChannels();
-      applyChannelRules();
+      const button = document.getElementById('createOrderBtn');
       if (!dir) { out.textContent = '0'; return; }
+      // Вопросы заявки — про баты. Остальные направления сразу ведут в чат.
+      const byWizard = isWizardDir(dir);
+      button.textContent = byWizard ? 'Оставить заявку' : '✈️ Написать в Telegram';
+      button.href = byWizard ? '#order' : OrderWizard.telegramLink(PUB.telegram, directText(dir, amount));
+      button.target = byWizard ? '' : '_blank';
       document.getElementById('fromCurLabel').textContent = cur(dir.from_cur);
       document.getElementById('toCurLabel').textContent = cur(dir.to_cur);
       limits.textContent = dir.min_from ? `Мин: ${fmtAmount(dir.min_from)} ${cur(dir.from_cur)}` : '';
-      // Курс зависит от способа отправки рублей: у QR, Т-Банка и любого
-      // банка он свой, поэтому берём цену выбранного канала
-      const channel = dir.from_cur === 'RUB' ? document.getElementById('channelSelect').value : '';
-      const rate = (dir.channel_rates && channel && dir.channel_rates[channel] != null)
-        ? dir.channel_rates[channel]
-        : dir.rate;
-      if (rate == null) {
+      if (dir.rate == null) {
         out.textContent = '—';
         rateLine.textContent = dir.on_request
           ? 'Курс по этому направлению называем в чате — напишите нам'
           : 'Курс временно недоступен';
         return;
       }
-      out.textContent = fmtAmount(amount * rate);
-      rateLine.textContent = 'Курс: ' + rateText({ ...dir, rate });
+      out.textContent = fmtAmount(amount * dir.rate);
+      rateLine.textContent = 'Курс: ' + rateText(dir);
     }
 
-    // На карточке стоит цена направления. Когда способы отправки стоят
-    // по-разному, показываем вилку — иначе курс в расчёте будет удивлять.
-    function bestRateText(d) {
-      const values = d.channel_rates ? Object.values(d.channel_rates) : [];
-      if (values.length < 2 || new Set(values).size < 2) return rateText(d);
-      // Курс меньше единицы показывается перевёрнутым, вилка тоже
-      const inverted = d.rate != null && d.rate < 1;
-      const shown = inverted ? values.map(v => 1 / v) : values;
-      const from = fmtRate(Math.min(...shown));
-      const to = fmtRate(Math.max(...shown));
-      return inverted
-        ? `1 ${cur(d.to_cur)} = ${from}–${to} ${cur(d.from_cur)}`
-        : `1 ${cur(d.from_cur)} = ${from}–${to} ${cur(d.to_cur)}`;
+    const isWizardDir = dir => dir.to_cur === 'THB' && !!OrderWizard.GIVE[dir.from_cur];
+
+    // Сообщение оператору по направлению, которого нет в вопросах заявки
+    function directText(dir, amount) {
+      const lines = [`Здравствуйте! Хочу обменять ${dir.label}`];
+      if (amount) lines.push(`Отдаю: ${fmtAmount(amount)} ${cur(dir.from_cur)}` +
+        (dir.rate != null ? ` ≈ ${fmtAmount(amount * dir.rate)} ${cur(dir.to_cur)}` : ''));
+      if (dir.rate != null) lines.push(`Курс на сайте: ${rateText(dir)}`);
+      return lines.join('\n');
     }
 
     function renderRates() {
@@ -359,7 +182,7 @@
       grid.innerHTML = PUB.directions.map(d => `
         <div class="rate-card" data-id="${d.id}">
           <div class="pair">${esc(d.label)}</div>
-          <div class="value">${esc(bestRateText(d))}</div>
+          <div class="value">${esc(rateText(d))}</div>
           <div class="note">${esc(d.payment_note)}</div>
         </div>
       `).join('');
@@ -381,67 +204,45 @@
       const tg = 'https://t.me/' + PUB.telegram;
       document.getElementById('tgBtnTop').href = tg;
       document.getElementById('tgBtnBottom').href = tg;
+      // Вошедшему — его кабинет, остальным — бот: там не нужна регистрация
+      if (!me && PUB.verify_bot) document.getElementById('rublesVerifyBtn').href = verifyBotLink(PUB.verify_bot);
       document.getElementById('ratesUpdated').textContent = PUB.rates.updatedAt
         ? 'Курсы обновлены: ' + new Date(PUB.rates.updatedAt).toLocaleString('ru-RU')
         : 'Курсы загружаются...';
       const sel = document.getElementById('dirSelect');
       sel.innerHTML = PUB.directions.map(d => `<option value="${d.id}">${esc(d.label)}</option>`).join('');
-      // Способы отправки рублей приходят с сервера вместе с их условиями
-      renderChannels();
-      // Способы выдачи тоже описывает сервер
-      document.getElementById('orderPayout').innerHTML = (PUB.payout_types || [])
-        .map(p => `<option value="${esc(p.key)}">${esc(p.label)}</option>`).join('');
-      document.getElementById('orderPayout').onchange = applyPayoutRules;
-      applyPayoutRules();
       renderRates();
       recalc();
-
       sel.onchange = recalc;
-      document.getElementById('channelSelect').onchange = recalc;
       document.getElementById('amountFrom').oninput = recalc;
 
-      document.getElementById('createOrderBtn').onclick = () => {
-        if (applyChannelRules()) return;
-        if (!me) { location.href = '/auth.html?next=' + encodeURIComponent('/#calc'); return; }
-        document.getElementById('orderForm').style.display = 'block';
-        document.getElementById('orderContact').focus();
-      };
+      const wizard = initOrderWizard(document.getElementById('wizard'), {
+        directions: PUB.directions, telegram: PUB.telegram, rublesNotice,
+      });
+      // Обе пары на баты выключены в админке — спрашивать не о чем
+      if (!PUB.directions.some(isWizardDir)) document.getElementById('order').style.display = 'none';
 
-      document.getElementById('submitOrderBtn').onclick = async () => {
-        const msg = document.getElementById('orderMsg');
-        hideMsg(msg);
+      const toOrder = () => document.getElementById('order').scrollIntoView({ behavior: 'smooth' });
+      const repeat = document.getElementById('repeatBtnTop');
+      if (wizard.hasLast()) {
+        repeat.style.display = '';
+        repeat.onclick = () => { toOrder(); wizard.repeat(); };
+      }
+      document.getElementById('createOrderBtn').onclick = async e => {
         const dir = currentDir();
-        if (applyChannelRules()) return;
-        // Картинка уходит вместе с заявкой и хранится на сервере зашифрованной
-        let attachment = null;
-        try {
-          attachment = await readAttachment();
-        } catch (e) {
-          showMsg(msg, e.message);
-          return;
-        }
-        try {
-          const r = await api('/api/orders', 'POST', {
-            direction_id: dir.id,
-            amount_from: Number(document.getElementById('amountFrom').value),
-            contact: document.getElementById('orderContact').value,
-            requisites: document.getElementById('orderRequisites').value,
-            comment: document.getElementById('orderComment').value,
-            payment_channel: dir.from_cur === 'RUB' ? document.getElementById('channelSelect').value : '',
-            payout_type: document.getElementById('orderPayout').value,
-            recipient_name: document.getElementById('orderRecipientName').value,
-            recipient_bank: document.getElementById('orderRecipientBank').value,
-            recipient_account: document.getElementById('orderRecipientAccount').value,
-            delivery_address: document.getElementById('orderDeliveryAddress').value,
-            delivery_geo: document.getElementById('orderDeliveryGeo').value,
-            attachment,
-          });
-          showMsg(msg, `Заявка №${r.id} создана.`, 'ok');
-          // Сначала сверка, только потом чат: отправлять деньги по неверным
-          // реквизитам поздно будет отменять
-          openRecap(r);
-        } catch (e) {
-          showMsg(msg, e.message);
+        if (!dir) return;
+        if (isWizardDir(dir)) {
+          e.preventDefault();
+          toOrder();
+          wizard.start(dir.from_cur, document.getElementById('amountFrom').value);
+        } else if (dir.from_cur === 'RUB' && !e.currentTarget.dataset.told) {
+          // Рубли и здесь требуют верификации: сначала окно, вторым нажатием — чат
+          e.preventDefault();
+          const link = e.currentTarget;
+          await rublesNotice();
+          link.dataset.told = '1';
+          link.click();
+          delete link.dataset.told;
         }
       };
     }
