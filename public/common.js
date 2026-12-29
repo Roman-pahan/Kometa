@@ -43,8 +43,9 @@ function trackClicks() {
   }, true);
 }
 
-// Запускается на каждой странице сайта, кроме админки
-if (!location.pathname.startsWith('/admin')) {
+// Запускается на каждой странице сайта, кроме служебных: иначе просмотр статистики
+// сам себя засчитывает как посещение
+if (!['/admin', '/marketing'].some(page => location.pathname.startsWith(page))) {
   trackEvent('visit');
   document.addEventListener('DOMContentLoaded', trackClicks);
 }
@@ -122,6 +123,18 @@ async function applySiteName() {
   } catch (_) { /* оставляем то, что в разметке */ }
 }
 
+// Ссылки шапки по правам. Статистика у каждого в одном месте: у администратора
+// это вкладка в админке, у маркетолога, которого в админку не пускают, — своя страница.
+function navLinks(me) {
+  const links = [['/', 'Обмен', 'index']];
+  if (!me) return links;
+  links.push(['/cabinet.html', 'Мои заявки', 'cabinet']);
+  if (!me.is_admin) links.push(['/chat.html', 'Чат 🔒', 'chat']);
+  if (me.is_admin) links.push(['/admin.html', 'Админка', 'admin']);
+  else if (me.role === 'marketer') links.push(['/marketing.html', 'Статистика', 'marketing']);
+  return links;
+}
+
 // Отрисовка шапки с учётом авторизации
 async function renderHeader(active) {
   let me = null;
@@ -129,15 +142,9 @@ async function renderHeader(active) {
   try { me = (await api('/api/me')).user; } catch (_) {}
   const nav = document.getElementById('nav');
   if (!nav) return me;
-  const link = (href, text, key) =>
-    `<a href="${href}" class="${active === key ? 'active' : ''}">${text}</a>`;
-  let html = link('/', 'Обмен', 'index');
+  let html = navLinks(me).map(([href, text, key]) =>
+    `<a href="${href}" class="${active === key ? 'active' : ''}">${text}</a>`).join('');
   if (me) {
-    html += link('/cabinet.html', 'Мои заявки', 'cabinet');
-    if (!me.is_admin) html += link('/chat.html', 'Чат 🔒', 'chat');
-    if (me.is_admin) html += link('/admin.html', 'Админка', 'admin');
-    // Маркетолог заходит только в свой кабинет со статистикой
-    if (me.role === 'marketer' || me.is_admin) html += link('/marketing.html', 'Статистика', 'marketing');
     html += `<span class="muted small">${esc(me.email)}</span>`;
     html += `<button class="btn small" id="logoutBtn">Выйти</button>`;
   } else {

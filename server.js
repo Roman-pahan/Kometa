@@ -8,10 +8,8 @@ const { refreshRates, startAutoRefresh, directionRate, directionChannels, direct
 const { sendMail, isConfigured: mailConfigured, diagnose: mailDiagnose } = require('./mailer');
 const { encryptBuffer, decryptBuffer, sealData, verifySeal, hashBuffer } = require('./secure-store');
 const { notifyAdmin, notifyAdminSafe, detectChatId, isConfigured: tgConfigured } = require('./notifier');
-const agent = require('./agent');
 const { buildClientRecap } = require('./order-recap');
 const tracking = require('./tracking');
-const googleAuth = require('./google-auth');
 const tgVerify = require('./tg-verify');
 const { clientIp, rateLimit, reset: resetLimit, hashPassword, hashPasswordSync, verifyPassword, TooBusyError } = require('./security');
 
@@ -243,7 +241,7 @@ app.post('/api/login', limitLoginByIp, limitLoginByEmail, async (req, res) => {
   const address = bodyEmail(req);
   const user = db.prepare('SELECT * FROM users WHERE email = ?').get(address);
   try {
-    // Пустой pass_hash — у аккаунта, заведённого через Google: паролем в него не войти
+    // Пустой pass_hash — у аккаунта, заведённого из бота Telegram: паролем в него не войти
     const ok = user && user.pass_hash && await verifyPassword(String(password || ''), user.pass_salt, user.pass_hash);
     if (!ok) return res.status(400).json({ error: 'Неверный email или пароль' });
     if (user.blocked) return res.status(403).json({ error: 'Доступ к кабинету закрыт. Напишите нам в Telegram.' });
@@ -382,52 +380,6 @@ app.delete('/api/admin/sources/:ref', requireStats, (req, res) => {
   tracking.retireRef(ref);
   console.log(`[stats] удалена метка ${ref}, записей стёрто: ${deleted}`);
   res.json({ ok: true, ref, title: source ? source.title : null, deleted_visits: deleted });
-});
-
-// ---------- Вход через Google ----------
-
-// Куда отправить человека после входа, в зависимости от его роли
-function homeFor(user, next = '/') {
-  if (user.is_admin) return '/admin.html';
-  if (user.role === 'marketer') return '/marketing.html';
-  return next && next.startsWith('/') ? next : '/';
-}
-
-app.get('/api/auth/google', (req, res) => {
-  const url = googleAuth.authorizeUrl(req, res, String(req.query.next || '/'));
-  if (!url) return res.status(503).send('Вход через Google не настроен');
-  res.redirect(url);
-});
-
-app.get('/api/auth/google/callback', async (req, res) => {
-  const fail = message => {
-    googleAuth.clearState(req, res);
-    console.error('[google] вход не удался:', message);
-    res.redirect('/auth.html?google_error=1');
-  };
-  const saved = googleAuth.readState(req, String(req.query.state || ''));
-  // Ответ без совпадающего состояния — не наш: возможно, подделка
-  if (!saved) return fail('состояние не совпало');
-  if (!req.query.code) return fail('Google не вернул код');
-
-  try {
-    const profile = await googleAuth.exchangeCode(req, String(req.query.code));
-    let user = db.prepare('SELECT id, email, name, is_admin, role FROM users WHERE email = ?').get(profile.email);
-    if (!user) {
-      // Новый человек заводится обычным клиентом, без пароля: он входит через Google
-      const salt = crypto.randomBytes(16).toString('hex');
-      const info = db.prepare(`INSERT INTO users (email, name, pass_hash, pass_salt) VALUES (?, ?, '', ?)`)
-        .run(profile.email, profile.name, salt);
-      user = { id: info.lastInsertRowid, email: profile.email, is_admin: 0, role: '' };
-    } else if (!user.name && profile.name) {
-      db.prepare('UPDATE users SET name = ? WHERE id = ?').run(profile.name, user.id);
-    }
-    googleAuth.clearState(req, res);
-    setSidCookie(req, res, createSession(user.id));
-    res.redirect(homeFor(user, saved.next));
-  } catch (e) {
-    fail(e.message);
-  }
 });
 
 // ---------- Сотрудники: маркетолог ----------
@@ -584,8 +536,6 @@ app.get('/api/site', (req, res) => {
   res.json({
     site_name: getSetting('site_name'),
     telegram: getSetting('telegram_username'),
-    // Кнопка входа через Google показывается только когда ключи заведены
-    google_auth: googleAuth.isConfigured(),
   });
 });
 
@@ -795,8 +745,7 @@ function escapeHtml(text) {
   return String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-// Уведомление о новой заявке. Если агент подключён и умеет считать это направление,
-// добавляем его расчёт: себестоимость, маржу и черновик ответа клиенту.
+// Уведомление о новой заявке: карточка заявки и готовый текст клиенту на сверку.
 function notifyNewOrder(order) {
   const { id, dir, amount, amountTo, email, contact, channel, payout, recipient, delivery, hasAttachment } = order;
   const head = `🆕 <b>Заявка №${id}</b>\n${escapeHtml(dir.label)}\n` +
@@ -815,45 +764,8 @@ function notifyNewOrder(order) {
     (tg && /^[a-zA-Z0-9_]{4,32}$/.test(tg) ? ` — <a href="https://t.me/${tg}">открыть чат @${escapeHtml(tg)}</a>` : '') +
     `\n\n<pre>${escapeHtml(buildClientRecap(order))}</pre>`;
 
-  const agentDirection = agent.directionForAgent(dir.from_cur, dir.to_cur);
-  if (!agent.isConfigured() || !agentDirection) {
-    notifyAdminSafe(head);
-    notifyAdminSafe(recapText);
-    return;
-  }
-  // Сверку отправляем сразу, не дожидаясь расчёта агента
+  notifyAdminSafe(head);
   notifyAdminSafe(recapText);
-
-  (async () => {
-    try {
-      const payload = { direction: agentDirection, analyze_bybit: true };
-      // Суммы передаются в той валюте, в которой их понимают правила агента
-      if (dir.from_cur === 'RUB') payload.amount_rub = amount;
-      else if (dir.from_cur === 'THB') payload.amount_thb = amount;
-      else if (dir.from_cur === 'USDT') payload.amount_usdt = amount;
-      if (dir.from_cur === 'RUB' && dir.to_cur === 'THB') payload.client_has_tbank = true;
-
-      const deal = await agent.calcDeal(payload);
-      const lines = [head, '', '<b>Расчёт агента</b>'];
-      if (deal.scenario) lines.push(`Сценарий: ${escapeHtml(deal.scenario)}`);
-      if (deal.client_rate != null) lines.push(`Курс клиенту: ${Number(deal.client_rate).toFixed(4)}`);
-      if (deal.margin_percent != null) lines.push(`Маржа: ${Number(deal.margin_percent).toFixed(2)}%`);
-      if (deal.selected_bybit_ad) {
-        lines.push(`Стакан Bybit: ${escapeHtml(deal.selected_bybit_ad.advertiser || '—')} по ${escapeHtml(deal.selected_bybit_ad.price)}`);
-      }
-      for (const w of (deal.warnings || []).slice(0, 5)) lines.push(`⚠️ ${escapeHtml(w)}`);
-      if (deal.client_draft) {
-        lines.push('', '<b>Черновик ответа клиенту</b>', escapeHtml(deal.client_draft));
-      }
-      // Telegram не принимает сообщения длиннее 4096 символов
-      let text = lines.join('\n');
-      if (text.length > 3900) text = text.slice(0, 3900) + '\n…';
-      notifyAdminSafe(text);
-    } catch (e) {
-      // Агент недоступен — отправляем обычное уведомление, заявка не теряется
-      notifyAdminSafe(head + `\n\n⚠️ Агент не ответил: ${escapeHtml(e.message)}`);
-    }
-  })();
 }
 
 app.get('/api/orders', requireAuth, (req, res) => {
@@ -1439,9 +1351,7 @@ app.get('/api/admin/settings', requireAdmin, (req, res) => {
     tg_bot_token_set: !!(getSetting('tg_bot_token') || ''),
     tg_chat_id: getSetting('tg_chat_id') || '',
     tg_configured: tgConfigured(),
-    agent_url: getSetting('agent_url') || '',
     agent_token_set: !!(getSetting('agent_token') || ''),
-    agent_configured: agent.isConfigured(),
     // Готовые строки для .env бота: администратор копирует их одной кнопкой.
     // Токен виден только ему — эндпоинт закрыт requireAdmin.
     agent_env: [
@@ -1452,11 +1362,6 @@ app.get('/api/admin/settings', requireAdmin, (req, res) => {
     agent_rates_at: (() => {
       try { return JSON.parse(getSetting('agent_board') || '{}').received_at || null; } catch (_) { return null; }
     })(),
-    // Секрет Google наружу не отдаётся — только признак, что он заполнен
-    google_client_id: getSetting('google_client_id') || '',
-    google_secret_set: !!(getSetting('google_client_secret') || ''),
-    google_configured: googleAuth.isConfigured(),
-    google_redirect_uri: googleAuth.redirectUri(req),
     // Пароль для выгрузки данных на компьютер владельца. Виден только ему —
     // эндпоинт закрыт requireAdmin.
     backup_token: getSetting('backup_token') || '',
@@ -1477,7 +1382,6 @@ app.patch('/api/admin/settings', requireAdmin, (req, res) => {
   if (b.smtp_from !== undefined) setSetting('smtp_from', String(b.smtp_from).trim());
   if (b.tg_bot_token) setSetting('tg_bot_token', String(b.tg_bot_token).trim());
   if (b.tg_chat_id !== undefined) setSetting('tg_chat_id', String(b.tg_chat_id).trim());
-  if (b.agent_url !== undefined) setSetting('agent_url', String(b.agent_url).trim());
   if (b.agent_token) setSetting('agent_token', String(b.agent_token).trim());
   // Через сколько дней завершённая заявка уходит с сервера после подтверждения
   if (b.purge_after_days !== undefined) {
@@ -1491,9 +1395,6 @@ app.patch('/api/admin/settings', requireAdmin, (req, res) => {
       setSetting('purge_after_days', String(Math.round(days)));
     }
   }
-  if (b.google_client_id !== undefined) setSetting('google_client_id', String(b.google_client_id).trim());
-  // Пустое значение секрета не затирает сохранённый, как и у пароля почты
-  if (b.google_client_secret) setSetting('google_client_secret', String(b.google_client_secret).trim());
   res.json({ ok: true });
 });
 
@@ -1639,23 +1540,6 @@ app.post('/api/agent/rates', limitTokenAuth, (req, res) => {
   setSetting('agent_board', JSON.stringify({ ...board, received_at: new Date().toISOString() }));
   applyPushedBoard();
   res.json({ ok: true });
-});
-
-app.post('/api/admin/agent/test', requireAdmin, async (req, res) => {
-  if (!agent.isConfigured()) return res.status(400).json({ error: 'Укажите адрес агента и токен' });
-  try {
-    const health = await agent.health();
-    const rates = await agent.fetchRates();
-    res.json({
-      ok: true,
-      health,
-      usdt_thb: rates.usdt_thb,
-      rub_usdt: rates.rub_usdt,
-      warnings: rates.warnings || [],
-    });
-  } catch (e) {
-    res.status(502).json({ error: 'Агент не отвечает: ' + e.message });
-  }
 });
 
 app.post('/api/admin/telegram/detect', requireAdmin, async (req, res) => {

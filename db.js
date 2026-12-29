@@ -180,7 +180,7 @@ db.exec("UPDATE directions SET price_mode = 'manual' WHERE manual_rate IS NOT NU
 // Настройки, которые по сути являются паролями. В снимке базы они не должны
 // читаться глазами: копия базы уезжает на компьютер владельца и в бэкапы.
 const SECRET_SETTINGS = new Set([
-  'smtp_pass', 'tg_bot_token', 'google_client_secret', 'agent_token', 'backup_token', 'ip_salt',
+  'smtp_pass', 'tg_bot_token', 'agent_token', 'backup_token', 'ip_salt',
 ]);
 
 // Шифровать секреты можно только ключом, который переживёт перезапуск.
@@ -340,10 +340,14 @@ if (resorted) console.log(`[db] порядок направлений обнов
 const cardNote = db.prepare("UPDATE directions SET payment_note = 'Оплата по СБП или QR, выдача батов' WHERE from_cur = 'RUB' AND to_cur = 'THB' AND payment_note = 'Оплата с карты РФ, выдача батов'").run();
 if (cardNote.changes) console.log('[db] описание оплаты рублями обновлено на СБП и QR');
 
-// Миграция: юани мы только выдаём, приём юаней с Alipay больше не предлагается
-const cnyIn = db.prepare("SELECT id FROM directions WHERE from_cur = 'CNY' AND enabled = 1").all();
-for (const row of cnyIn) db.prepare('UPDATE directions SET enabled = 0 WHERE id = ?').run(row.id);
-if (cnyIn.length) console.log(`[db] приём юаней отключён (${cnyIn.length} направление), включить можно в админке`);
+// Миграция: юани мы только выдаём, приём юаней с Alipay больше не предлагается.
+// Выключенное направление убираем совсем, но заявку без направления не оставляем.
+const cnyGone = db.prepare(`DELETE FROM directions WHERE from_cur = 'CNY' AND enabled = 0
+  AND NOT EXISTS (SELECT 1 FROM orders WHERE orders.direction_id = directions.id)`).run().changes;
+if (cnyGone) console.log(`[db] выключенный приём юаней убран (${cnyGone} направление)`);
+
+// Миграция: вход через Google и адрес агента убраны — их настройки больше никто не читает
+db.prepare("DELETE FROM settings WHERE key IN ('google_client_id', 'google_client_secret', 'agent_url')").run();
 
 if (getSetting('site_name') === null) setSetting('site_name', 'Kometa Exchange');
 // Миграция: прежние названия обменника заменяются на текущее

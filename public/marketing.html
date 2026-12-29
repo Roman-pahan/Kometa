@@ -18,16 +18,9 @@
 
   <main class="container wide">
     <section class="section">
-      <h2>Статистика рекламного трафика</h2>
+      <h2>Статистика</h2>
       <p class="muted small">Переходы по рекламным ссылкам Telegram-каналов, посещения и действия на сайте.</p>
       <div class="mt" id="statsRoot"></div>
-    </section>
-
-    <section class="section">
-      <h2>Курсы на витрине</h2>
-      <p class="muted small">Цены называет оператор в Telegram. Здесь видно, что стоит на сайте прямо сейчас
-        и когда каждый курс подтверждали.</p>
-      <div class="card mt" id="ratesRoot"></div>
     </section>
   </main>
 
@@ -36,18 +29,17 @@
   <script>
     async function init() {
       const me = await renderHeader('marketing');
-      // Кабинет открыт администратору и маркетологу, остальных отправляем на вход
-      if (!me || (!me.is_admin && me.role !== 'marketer')) {
+      // У администратора та же статистика — вкладкой в админке: старая ссылка ведёт туда
+      if (me && me.is_admin) { location.replace('/admin.html#stats'); return; }
+      // Страница для маркетолога, остальных отправляем на вход
+      if (!me || me.role !== 'marketer') {
         location.href = '/auth.html?next=' + encodeURIComponent('/marketing.html');
         return;
       }
-      // Ссылки заводит администратор, маркетолог только смотрит цифры
       // Тот же экран и те же права, что у владельца: маркетолог заводит ссылки,
       // правит и удаляет их сам
       const stats = initStats(document.getElementById('statsRoot'), { manage: true });
       await stats.load();
-      // Курсы витрины с датами подтверждения
-      renderRatesTable(document.getElementById('ratesRoot'));
     }
     init();
   </script>

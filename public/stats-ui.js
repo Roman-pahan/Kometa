@@ -1,7 +1,8 @@
-// Экран статистики рекламного трафика.
+// Экран статистики: рекламный трафик и курсы на витрине.
 //
-// Один и тот же модуль рисует вкладку в админке и кабинет маркетолога:
-// разница только в праве заводить и править рекламные ссылки.
+// Экран один на всех, у кого есть к нему доступ: администратор видит его вкладкой
+// в админке, маркетолог — на своей странице. Состав одинаковый, поэтому новое
+// добавляется сюда, а не на одну из страниц.
 // Все цифры приходят с сервера — здесь только отображение.
 
 function initStats(container, { manage = false } = {}) {
@@ -64,6 +65,13 @@ function initStats(container, { manage = false } = {}) {
 
     <div class="card mt sourceDetail" style="display:none"></div>
 
+    <div class="card mt">
+      <h2 style="font-size:18px">Курсы на витрине</h2>
+      <p class="muted small mt">Цены называет оператор в Telegram. Здесь видно, что стоит на сайте прямо сейчас
+        и когда каждый курс подтверждали.</p>
+      <div class="statsRates mt"></div>
+    </div>
+
     ${manage ? `
       <!-- Создание и правка рекламной ссылки -->
       <div class="modal" id="sourceModal" role="dialog" aria-modal="true" aria-labelledby="sourceModalTitle">
@@ -121,6 +129,7 @@ function initStats(container, { manage = false } = {}) {
     renderRefCharts();
     renderTable();
     renderRefFilter();
+    renderRatesTable($('.statsRates'));
     $('.statsPeriodNote').textContent = (from || to)
       ? `Период: ${from || 'начало'} — ${to || 'сегодня'}`
       : 'Период: за всё время';

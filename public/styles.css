@@ -93,16 +93,6 @@ nav.main a.active { color: var(--text); font-weight: 600; }
 .btn.danger { background: transparent; border-color: var(--danger); color: var(--danger); }
 .btn.small { padding: 6px 12px; font-size: 13px; border-radius: 8px; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
-/* Кнопка входа через Google: белая, как принято у самого Google */
-.btn.google { width: 100%; background: #fff; color: #1f1f1f; border-color: #dadce0; }
-.btn.google:hover { filter: none; background: #f3f5f9; }
-/* Разделитель «или по паролю» между Google-входом и обычной формой */
-.or-line {
-  display: flex; align-items: center; gap: 12px;
-  margin: 18px 0; color: var(--muted); font-size: 13px;
-}
-.or-line::before, .or-line::after { content: ''; flex: 1; height: 1px; background: var(--border); }
-
 /* Готовые строки настройки: их копируют целиком, поэтому шрифт моноширинный */
 .env-block {
   background: var(--card2); border: 1px solid var(--border); border-radius: 10px;
@@ -273,7 +263,8 @@ select.pair-select { font-size: 17px; letter-spacing: .06em; }
   --group-w: calc(var(--bar-w) * 3 + 4px);
 }
 
-.chart-legend { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 10px; }
+/* Отступ снизу больше половины строки: верхняя подпись оси выступает над графиком */
+.chart-legend { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 18px; }
 /* Цвет носит метка рядом с текстом, а не сам текст: цветной текст на тёмном фоне читается плохо */
 .chart-key { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
 .chart-key i { width: 10px; height: 10px; border-radius: 3px; flex: none; }

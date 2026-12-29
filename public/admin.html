@@ -217,38 +217,13 @@
           </div>
 
           <details class="mt">
-            <summary class="muted small" style="cursor:pointer">Ещё: свой токен и адрес агента</summary>
-            <p class="muted small mt">Адрес нужен только если агент выложен в интернет и сайт ходит к нему сам.
-              Когда бот работает на вашем компьютере, поле остаётся пустым.</p>
-            <div class="grid2 mt">
-              <label class="field"><span>Адрес агента</span><input id="agentUrl" placeholder="https://kometa-agent.onrender.com"></label>
-              <label class="field"><span>Свой токен (пусто = не менять)</span><input id="agentToken" type="password" autocomplete="off"></label>
-            </div>
-            <p class="muted small" id="agentStatus"></p>
+            <summary class="muted small" style="cursor:pointer">Ещё: сменить токен</summary>
+            <p class="muted small mt">Нужно, только если прежний токен попал в чужие руки. После смены скопируйте
+              строки выше боту заново, иначе курсы перестанут приходить.</p>
+            <label class="field mt" style="max-width:420px"><span>Свой токен (пусто = не менять)</span><input id="agentToken" type="password" autocomplete="off"></label>
             <div class="msg" id="agentMsg"></div>
-            <div class="flex">
-              <button class="btn primary" id="saveAgentBtn">Сохранить</button>
-              <button class="btn" id="testAgentBtn">🔌 Проверить связь</button>
-            </div>
+            <button class="btn primary" id="saveAgentBtn">Сохранить</button>
           </details>
-        </div>
-
-        <div class="card mt">
-          <h2 style="font-size:18px">Вход через Google</h2>
-          <p class="muted small mt" id="googleStatus"></p>
-          <ol class="muted small mt" style="padding-left:20px">
-            <li>Откройте <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud Console → Credentials</a>.</li>
-            <li>Create credentials → OAuth client ID → тип Web application.</li>
-            <li>В «Authorized redirect URIs» вставьте адрес ниже.</li>
-            <li>Скопируйте Client ID и Client secret сюда.</li>
-          </ol>
-          <p class="muted small">Адрес возврата: <code id="googleRedirect"></code></p>
-          <div class="grid2 mt">
-            <label class="field"><span>Client ID</span><input id="googleId" placeholder="...apps.googleusercontent.com"></label>
-            <label class="field"><span>Client secret (пусто = не менять)</span><input id="googleSecret" type="password" autocomplete="off"></label>
-          </div>
-          <div class="msg" id="googleMsg"></div>
-          <button class="btn primary" id="saveGoogleBtn">Сохранить</button>
         </div>
 
         <div class="card mt">
@@ -938,14 +913,7 @@
       document.getElementById('tgStatus').innerHTML = s.tg_configured
         ? '✅ Бот настроен — уведомления о заявках, верификациях и чате приходят в Telegram.'
         : '⚠️ Бот не настроен: уведомления не отправляются.';
-      document.getElementById('agentUrl').value = s.agent_url || '';
       document.getElementById('agentToken').placeholder = s.agent_token_set ? '•••••• (сохранён)' : '';
-      document.getElementById('googleId').value = s.google_client_id || '';
-      document.getElementById('googleSecret').placeholder = s.google_secret_set ? '•••••• (сохранён)' : '';
-      document.getElementById('googleRedirect').textContent = s.google_redirect_uri || '';
-      document.getElementById('googleStatus').innerHTML = s.google_configured
-        ? '✅ Вход через Google работает — кнопка видна на странице входа.'
-        : '⚠️ Не настроен: кнопка «Войти через Google» скрыта.';
       // Пароль выгрузки данных на компьютер владельца
       document.getElementById('backupToken').textContent = s.backup_token || '';
       // Пусто в поле означает «не удалять»: сервер отдаёт для этого null
@@ -964,12 +932,6 @@
       document.getElementById('agentRatesStatus').innerHTML = s.agent_rates_at
         ? `✅ Бот присылает курсы. Последний раз: ${new Date(s.agent_rates_at).toLocaleString('ru-RU')}.`
         : '⚠️ Бот ещё ни разу не присылал курсы — на витрине везде «курс по запросу».';
-      const market = s.rates && s.rates.market;
-      document.getElementById('agentStatus').innerHTML = s.agent_configured
-        ? (market && market.used
-            ? `✅ Агент подключён. Рыночные курсы: 1 USDT = ${market.usdt_thb ?? '—'} THB, ${market.rub_usdt ?? '—'} RUB.`
-            : '✅ Агент подключён, но рыночные курсы ещё не применены. Нажмите «Обновить базовые курсы» во вкладке курсов.')
-        : '⚠️ Агент не подключён: курсы берутся официальные, расчёт по заявкам не приходит.';
     }
 
     document.getElementById('savePurgeBtn').onclick = async () => {
@@ -1017,22 +979,11 @@
       hideMsg(msg);
       try {
         await api('/api/admin/settings', 'PATCH', {
-          agent_url: document.getElementById('agentUrl').value,
           agent_token: document.getElementById('agentToken').value,
         });
         document.getElementById('agentToken').value = '';
         showMsg(msg, 'Сохранено', 'ok');
         loadSettings();
-      } catch (e) { showMsg(msg, e.message); }
-    };
-
-    document.getElementById('testAgentBtn').onclick = async () => {
-      const msg = document.getElementById('agentMsg');
-      hideMsg(msg);
-      try {
-        const r = await api('/api/admin/agent/test', 'POST', {});
-        const warn = (r.warnings || []).length ? ' Предупреждения: ' + r.warnings.join('; ') : '';
-        showMsg(msg, `Связь есть. 1 USDT = ${r.usdt_thb ?? '—'} THB, ${r.rub_usdt ?? '—'} RUB.` + warn, 'ok');
       } catch (e) { showMsg(msg, e.message); }
     };
 
@@ -1182,20 +1133,6 @@
 
     // Экран статистики общий с кабинетом маркетолога, см. stats-ui.js
     const stats = initStats(document.getElementById('tab-stats'), { manage: true });
-
-    document.getElementById('saveGoogleBtn').onclick = async () => {
-      const msg = document.getElementById('googleMsg');
-      hideMsg(msg);
-      try {
-        await api('/api/admin/settings', 'PATCH', {
-          google_client_id: document.getElementById('googleId').value,
-          google_client_secret: document.getElementById('googleSecret').value,
-        });
-        document.getElementById('googleSecret').value = '';
-        showMsg(msg, 'Сохранено', 'ok');
-        loadSettings();
-      } catch (e) { showMsg(msg, e.message); }
-    };
 
     // ---------- Маркетологи ----------
     async function loadStaff() {

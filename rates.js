@@ -1,12 +1,10 @@
 // Автоматическое получение базовых курсов.
 // Официальные курсы: open.er-api.com (бесплатно, без ключа) — валюты к USD.
-// Реальные рыночные курсы THB и RUB берутся у агента (Bitkub и стакан Bybit P2P),
+// Реальные рыночные курсы THB и RUB присылает бот оператора (Bitkub и стакан Bybit P2P),
 // потому что официальный курс рубля далёк от того, по которому идут сделки.
 // USDT считается равным USD (1:1).
 
 const { getSetting, setSetting } = require('./db');
-
-const agent = require('./agent');
 
 const REFRESH_MS = 15 * 60 * 1000; // раз в 15 минут
 
@@ -188,31 +186,8 @@ async function applyMarketRates(rates) {
     };
     return rates;
   }
-  if (!agent.isConfigured()) {
-    marketInfo = { used: false, usdt_thb: null, rub_usdt: null, at: null, error: null };
-    return rates;
-  }
-  try {
-    const m = await agent.fetchRates();
-    if (m.usdt_thb) rates.THB = m.usdt_thb;
-    if (m.rub_usdt) rates.RUB = m.rub_usdt;
-    // Маржу задаёт оператор в боте — сайт берёт её оттуда, чтобы цифра была одна
-    marketMargins = m.margins || null;
-    marketInfo = {
-      source: 'agent',
-      used: !!(m.usdt_thb || m.rub_usdt),
-      usdt_thb: m.usdt_thb ?? null,
-      rub_usdt: m.rub_usdt ?? null,
-      margins: marketMargins,
-      at: new Date().toISOString(),
-      error: (m.warnings && m.warnings.length) ? m.warnings.join('; ') : null,
-    };
-  } catch (e) {
-    // Агент недоступен — остаёмся на официальных курсах и наценках из админки
-    marketMargins = null;
-    marketInfo = { used: false, usdt_thb: null, rub_usdt: null, at: null, error: e.message };
-    console.error('[rates] агент недоступен, используем официальные курсы:', e.message);
-  }
+  // Бот ещё ничего не прислал — остаёмся на официальных курсах
+  marketInfo = { used: false, usdt_thb: null, rub_usdt: null, at: null, error: null };
   return rates;
 }
 

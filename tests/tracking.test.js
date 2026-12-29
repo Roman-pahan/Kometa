@@ -514,3 +514,47 @@ test('заведённая заново ссылка снова работает
   assert.ok(row, 'метка вернулась в строй');
   assert.equal(row.visits, 1, 'и считает заново, без старых заходов');
 });
+
+// ---------- Один вход в статистику у каждой роли ----------
+
+const read = file => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
+
+// Общий скрипт страниц в песочнице: так, будто открыта указанная страница
+function commonJs(pathname = '/admin.html', fetch = async () => ({})) {
+  const context = { location: { pathname, search: '' }, document: { addEventListener() {} }, fetch, URLSearchParams };
+  require('node:vm').runInNewContext(read('common.js'), context);
+  return context;
+}
+
+test('в шапке у каждой роли своё: статистика не двоится и ни у кого не пропала', () => {
+  const { navLinks } = commonJs();
+  const hrefs = me => Array.from(navLinks(me), ([href]) => href);
+
+  assert.deepEqual(hrefs({ is_admin: 1, role: '' }), ['/', '/cabinet.html', '/admin.html'],
+    'администратор открывает статистику вкладкой в админке');
+  assert.deepEqual(hrefs({ is_admin: 0, role: 'marketer' }), ['/', '/cabinet.html', '/chat.html', '/marketing.html'],
+    'маркетолога в админку не пускают, его ссылка остаётся');
+  assert.deepEqual(hrefs({ is_admin: 0, role: '' }), ['/', '/cabinet.html', '/chat.html'],
+    'клиент статистики не видит');
+  assert.deepEqual(hrefs(null), ['/'], 'гость тоже');
+  // Обе роли сразу: доступ есть через админку, второй ссылки не нужно
+  assert.deepEqual(hrefs({ is_admin: 1, role: 'marketer' }), ['/', '/cabinet.html', '/admin.html']);
+});
+
+test('экран статистики один и тот же у администратора и маркетолога', () => {
+  const calls = ['admin.html', 'marketing.html'].map(file => {
+    const html = read(file);
+    assert.match(html, /<script src="\/stats-ui\.js"><\/script>/, file + ' берёт общий экран');
+    return html.match(/initStats\(document\.getElementById\('[^']+'\), (\{[^}]*\})\)/)[1];
+  });
+  assert.equal(calls[0], calls[1], 'права на экране у них равные');
+  assert.match(read('admin.html'), /data-tab="stats"/, 'вкладка в админке на месте');
+  assert.match(read('stats-ui.js'), /renderRatesTable\(/, 'курсы витрины входят в общий экран');
+});
+
+test('просмотр статистики не засчитывается как посещение сайта', () => {
+  const sent = page => { let n = 0; commonJs(page, async () => { n++; return {}; }); return n; };
+  assert.equal(sent('/'), 1, 'страница сайта считается');
+  assert.equal(sent('/marketing.html'), 0);
+  assert.equal(sent('/admin.html'), 0);
+});
