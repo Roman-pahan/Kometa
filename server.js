@@ -60,6 +60,8 @@ app.use((req, res, next) => {
   next();
 });
 
+// Чат на сайте скрыт: клиенты пишут в Telegram, и сообщение здесь никто бы не увидел
+app.get('/chat.html', (req, res) => res.redirect('/'));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Папку вложений можно переопределить, как и файл базы: иначе тесты, которые

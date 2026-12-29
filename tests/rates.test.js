@@ -466,6 +466,13 @@ test('баты — от 3 000 ฿, а рубли и USDT считаются по
   await push({});
 });
 
+test('чат на сайте скрыт: вкладки нет, старая страница ведёт на главную', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.html'), 'utf8');
+  assert.doesNotMatch(html, /data-tab="chat"|chatCount/);
+  const r = await fetch(BASE + '/chat.html', { redirect: 'manual' });
+  assert.deepEqual([r.status, r.headers.get('location')], [302, '/']);
+});
+
 test('страница админки не зовёт функций, которых нет', () => {
   // Однажды общая функция уехала в другой файл, и вкладка с курсами молча опустела
   const read = file => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');

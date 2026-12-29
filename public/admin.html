@@ -22,7 +22,6 @@
       <div class="tabs mt">
         <button data-tab="clients">Клиенты</button>
         <button data-tab="verify">Верификация <span class="badge new" id="verifyCount" style="display:none">0</span></button>
-        <button data-tab="chat">Чат 🔒 <span class="badge new" id="chatCount" style="display:none">0</span></button>
         <button data-tab="directions">Курсы и направления</button>
         <button data-tab="stats">Статистика</button>
         <button data-tab="settings">Настройки</button>
@@ -283,8 +282,8 @@
   <script>
     const STATUS_OPTIONS = Object.entries(STATUS_LABELS);
 
-    // Вкладки «Заявки» среди кнопок нет: заявки приходят в Telegram. Прежние
-    // открываются по прямой ссылке /admin.html#orders
+    // Вкладок «Заявки» и «Чат» среди кнопок нет: клиенты пишут в Telegram. Прежние
+    // заявки и переписка открываются по прямым ссылкам /admin.html#orders и #chat
     const TABS = ['orders', 'clients', 'verify', 'chat', 'directions', 'stats', 'settings'];
 
     // Показать одну вкладку и запомнить её в адресе, чтобы на неё можно было дать ссылку
@@ -607,10 +606,6 @@
 
     async function loadThreads() {
       const { threads } = await api('/api/admin/chat/threads');
-      const unreadTotal = threads.reduce((s, t) => s + t.unread, 0);
-      const counter = document.getElementById('chatCount');
-      counter.style.display = unreadTotal ? 'inline-block' : 'none';
-      counter.textContent = unreadTotal;
       document.getElementById('chatEmpty').style.display = threads.length ? 'none' : 'block';
       const list = document.getElementById('threadList');
       list.innerHTML = threads.map(t => `
