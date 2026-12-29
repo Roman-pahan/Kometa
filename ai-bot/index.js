@@ -18,7 +18,7 @@
  *
  * Чаты бывают двух видов. В новом чате бот молчит и команд от участников не
  * слушает: там могут быть клиенты, а он знает себестоимость. Админ включает
- * либо /morning on — чат команды, с сеткой и ответами, либо /post on — курс для
+ * либо /grid on — чат команды, с сеткой и ответами, либо /post on — курс для
  * клиентов раз в день. В главной группе @Kometa_Exchange курс включён сразу.
  */
 
@@ -35,7 +35,9 @@ const TG_MAX_LEN = 4000;                      // предел Telegram — 4096
 const CONTEXT_MESSAGES = 40;                  // столько последних сообщений видит модель
 const CONTEXT_LEN = 300;                      // длинные реплики в них обрезаем
 const STALE_MS = 10 * 60 * 1000;              // на то, что пролежало дольше, уже не отвечаем
-const MORNING_HOUR = 9;                       // по Таиланду
+// Время по Таиланду
+const GRID_TIME = '14:00';                    // сетка команде
+const POST_TIME = '15:30';                    // курс клиентам
 const MORNING_RETRY_MS = 5 * 60 * 1000;
 const MEMBER_CACHE_MS = 10 * 60 * 1000;
 const BUSINESS_PAUSE_MS = 5 * 60 * 1000;      // без обращения: по делу — не чаще
@@ -50,8 +52,8 @@ const HELP = `Я помощник команды Kometa.
 КОМАНДЫ
 /rates — QR, бат и сетка одним сообщением
 /chart — график QR за две недели
-/morning on | off — присылать ли сюда сетку каждый день в 9:00 по Таиланду. В ней себестоимость, поэтому только для чата команды
-/post on | off — публиковать ли сюда каждый день в 9:00 курс для клиентов: видео и цены с сайта
+/grid on | off — присылать ли сюда сетку каждый день в ${GRID_TIME} по Таиланду. В ней себестоимость, поэтому только для чата команды
+/post on | off — публиковать ли сюда каждый день в ${POST_TIME} по Таиланду курс для клиентов: видео и цены с сайта
 /smalltalk on | off — болтать ли мне в этом чате
 /help — эта справка
 
@@ -253,29 +255,29 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
     if (name === 'help' || name === 'start') return reply(msg, HELP);
     if (name === 'rates') return reply(msg, lib.bahtReport(await rates.collect({ rupiah: false })));
     if (name === 'chart') return sendPicture(msg, await brain.drawChart(rates, 'qr', 14));
-    if (name === 'morning') {
+    if (name === 'grid') {
       if (isPrivate(msg.chat)) return reply(msg, 'Сетка по расписанию — для групп и каналов. Здесь есть /rates.');
       const on = toggle(arg);
       if (on && msg.chat.username) return reply(msg, 'Этот чат открытый, а сетка — для команды. Сюда её не публикую. Курс для клиентов — /post on');
       if (on !== null) {
         if (on) store.setTeam(id);
         store.setMorning(id, on);
-        // Включили днём — первая придёт завтра утром, а не сразу
-        if (on && lib.thaiHour() >= MORNING_HOUR) store.set('morning:' + id, lib.thaiDay());
+        // Включили позже этого времени — первая придёт завтра, а не сразу
+        if (on && lib.thaiTime() >= GRID_TIME) store.set('morning:' + id, lib.thaiDay());
       }
       return reply(msg, store.chat(id).morning
-        ? 'Сетка сюда включена: каждый день в 9:00 по Таиланду. Выключить — /morning off'
-        : 'Сетка сюда выключена. Включить — /morning on');
+        ? `Сетка сюда включена: каждый день в ${GRID_TIME} по Таиланду. Выключить — /grid off`
+        : 'Сетка сюда выключена. Включить — /grid on');
     }
     if (name === 'post') {
       if (isPrivate(msg.chat)) return reply(msg, 'Курс для клиентов — для групп и каналов: напишите /post on там.');
       const on = toggle(arg);
       if (on !== null) {
         store.setPost(id, on, msg.is_topic_message ? msg.message_thread_id : null);
-        if (on && lib.thaiHour() >= MORNING_HOUR) store.set('post:' + id, lib.thaiDay());
+        if (on && lib.thaiTime() >= POST_TIME) store.set('post:' + id, lib.thaiDay());
       }
       return reply(msg, store.chat(id).post
-        ? 'Курс буду публиковать сюда каждый день в 9:00 по Таиланду. Выключить — /post off'
+        ? `Курс буду публиковать сюда каждый день в ${POST_TIME} по Таиланду. Выключить — /post off`
         : 'Курс сюда не публикую. Включить — /post on');
     }
     if (name === 'smalltalk') {
@@ -310,7 +312,7 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
     }
     // Не чат команды: ничего не читаем и не запоминаем, кроме двух команд админа
     if (!isPrivate(msg.chat) && !store.chat(msg.chat.id).team) {
-      const cmd = String(msg.text || '').trim().match(/^\/(morning|post)(?:@(\w+))?(?:\s+(\S+))?/i);
+      const cmd = String(msg.text || '').trim().match(/^\/(grid|post)(?:@(\w+))?(?:\s+(\S+))?/i);
       if (!cmd || (cmd[2] && cmd[2].toLowerCase() !== me.username.toLowerCase())) return;
       if (now - msg.date * 1000 > STALE_MS || !(await byAdmin(msg))) return;
       return command(msg, cmd[1].toLowerCase(), cmd[3] || '');
@@ -330,7 +332,7 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
 
     const cmd = msg.text.match(/^\/(\w+)(?:@(\w+))?(?:\s+(\S+))?/);
     if (cmd && cmd[2] && cmd[2].toLowerCase() !== me.username.toLowerCase()) return;   // команда другому боту
-    if (cmd && ['help', 'start', 'rates', 'chart', 'morning', 'post', 'smalltalk'].includes(cmd[1].toLowerCase())) {
+    if (cmd && ['help', 'start', 'rates', 'chart', 'grid', 'post', 'smalltalk'].includes(cmd[1].toLowerCase())) {
       return command(msg, cmd[1].toLowerCase(), cmd[3] || '');
     }
 
@@ -370,9 +372,9 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
 
   // ---------- по расписанию ----------
 
-  /** Раз в день в 9:00 по Таиланду — сетка. Не вышло — повторяем, пока день не кончился. */
+  /** Раз в день в GRID_TIME — сетка. Не вышло — повторяем, пока день не кончился. */
   async function morningPost(now = Date.now()) {
-    if (lib.thaiHour(now) < MORNING_HOUR) return;
+    if (lib.thaiTime(now) < GRID_TIME) return;
     const day = lib.thaiDay(now);
     const due = store.chats().filter((c) => c.morning && store.get('morning:' + c.id) !== day && (morningTry.get(c.id) || 0) <= now);
     if (!due.length) return;
@@ -391,9 +393,9 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
     }
   }
 
-  /** Раз в день в 9:00 по Таиланду — курс для клиентов. Повторы — как у сетки. */
+  /** Раз в день в POST_TIME — курс для клиентов. Повторы — как у сетки. */
   async function clientRates(now = Date.now()) {
-    if (lib.thaiHour(now) < MORNING_HOUR) return;
+    if (lib.thaiTime(now) < POST_TIME) return;
     const day = lib.thaiDay(now);
     const due = store.chats().filter((c) => c.post && store.get('post:' + c.id) !== day && (postTry.get(c.id) || 0) <= now);
     if (!due.length) return;
@@ -451,8 +453,8 @@ function mount(app, { baseUrl, dbFile, siteContact, sitePrices }) {
         { command: 'rates', description: 'QR, бат и сетка' },
         { command: 'ask', description: 'задать вопрос' },
         { command: 'chart', description: 'график QR за две недели' },
-        { command: 'morning', description: 'сетка сюда в 9:00: on / off' },
-        { command: 'post', description: 'курс для клиентов сюда в 9:00: on / off' },
+        { command: 'grid', description: `сетка сюда в ${GRID_TIME}: on / off` },
+        { command: 'post', description: `курс для клиентов сюда в ${POST_TIME}: on / off` },
         { command: 'smalltalk', description: 'болтовня в чате: on / off' },
         { command: 'help', description: 'что я умею' },
       ];

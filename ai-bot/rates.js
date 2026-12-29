@@ -45,6 +45,8 @@ const positive = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v)
 /** День по Таиланду: «2026-12-29» */
 const thaiDay = (now = Date.now()) => new Date(now + THAI_MS).toISOString().slice(0, 10);
 const thaiHour = (now = Date.now()) => new Date(now + THAI_MS).getUTCHours();
+/** Время по Таиланду: «15:30» */
+const thaiTime = (now = Date.now()) => new Date(now + THAI_MS).toISOString().slice(11, 16);
 const shiftDay = (day, n) => new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
 const isWeekend = (day) => [0, 6].includes(new Date(day).getUTCDay());
 /** «2026-12-29» → «29.12» */
@@ -321,5 +323,5 @@ function rateQuestion(question) {
 
 module.exports = {
   createRates, bahtReport, rupiahReport, rateQuestion, bahtOffer, rupiahOffer,
-  thaiDay, thaiHour, thaiStamp, shiftDay, shortDay, num, GRID, QR_MARKUP, THB_FEE, IDR_FEE,
+  thaiDay, thaiHour, thaiTime, thaiStamp, shiftDay, shortDay, num, GRID, QR_MARKUP, THB_FEE, IDR_FEE,
 };

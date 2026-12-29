@@ -37,7 +37,7 @@ const sitePrices = (time) => [
 beforeEach(() => {
   dbFile = path.join(os.tmpdir(), `kometa-ai-${crypto.randomBytes(6).toString('hex')}.db`);
   store = openStore(dbFile);
-  net = { cbr: true, bitkub: { bid: 34.04, ask: 34.05 }, ai: [], asked: [], files: {}, site: sitePrices('2026-12-29T01:30:00Z') };
+  net = { cbr: true, bitkub: { bid: 34.04, ask: 34.05 }, ai: [], asked: [], files: {}, site: sitePrices('2026-12-29T08:00:00Z') };
   realFetch = global.fetch;
   global.fetch = async (url, options = {}) => {
     const json = (body, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => body });
@@ -219,64 +219,64 @@ test('в личке отвечаем команде; посторонний и �
 
 // ---------- ежедневная сетка ----------
 
-test('сетка — в 9:00 по Таиланду, один раз, только в свой чат', async () => {
+test('сетка — в 14:00 по Таиланду, один раз, только в свой чат', async () => {
   const { bot, sent } = makeBot();
   await join(bot, CHANNEL);
   await join(bot, GROUP);
-  await bot.morningPost(at('2026-12-29T01:59:00Z'));
-  assert.equal(sent.length, 0, '8:59 — рано');
-  await bot.morningPost(at('2026-12-29T02:00:00Z'));
-  await bot.morningPost(at('2026-12-29T02:10:00Z'));
+  await bot.morningPost(at('2026-12-29T06:59:00Z'));
+  assert.equal(sent.length, 0, '13:59 — рано');
+  await bot.morningPost(at('2026-12-29T07:00:00Z'));
+  await bot.morningPost(at('2026-12-29T07:10:00Z'));
   assert.equal(sent.length, 1);
   assert.equal(sent[0].chat_id, String(CHANNEL.id));
   assert.match(sent[0].text, /^Баты сейчас:\n\nСебестоимость QR: 85,8663 ₽\/USDT\./);
-  await bot.morningPost(at('2026-12-30T02:00:00Z'));
+  await bot.morningPost(at('2026-12-30T07:00:00Z'));
   assert.equal(sent.length, 2, 'назавтра — снова');
 });
 
 test('не вышло — повтор через пять минут, без свежих курсов не публикуем', async () => {
   const { bot, sent, fail } = makeBot({ fail: { send: true } });
   await join(bot, CHANNEL);
-  await bot.morningPost(at('2026-12-29T02:00:00Z'));
+  await bot.morningPost(at('2026-12-29T07:00:00Z'));
   fail.send = false;
   net.bitkub = null;   // остался только ответ биржи пятиминутной давности и старше
-  await assert.rejects(bot.morningPost(at('2026-12-29T02:20:00Z')), /нет свежих курсов/);
+  await assert.rejects(bot.morningPost(at('2026-12-29T07:20:00Z')), /нет свежих курсов/);
   assert.equal(sent.length, 0);
   net.bitkub = { bid: 34, ask: 34.01 };
-  await bot.morningPost(at('2026-12-29T02:22:00Z'));
+  await bot.morningPost(at('2026-12-29T07:22:00Z'));
   assert.equal(sent.length, 0, 'пять минут ещё не прошли');
-  await bot.morningPost(at('2026-12-29T02:25:00Z'));
+  await bot.morningPost(at('2026-12-29T07:25:00Z'));
   assert.equal(sent.length, 1);
 });
 
-test('/morning выключает и включает сетку; включённая днём придёт завтра', async () => {
+test('/grid выключает и включает сетку; включённая днём придёт завтра', async () => {
   const { bot, sent } = makeBot();
   await join(bot, CHANNEL);
-  await bot.handleUpdate(post('/morning off'));
+  await bot.handleUpdate(post('/grid off'));
   assert.equal(store.chat(CHANNEL.id).morning, 0);
   await join(bot, GROUP);
-  await bot.handleUpdate(message(GROUP, '/morning@KometaTestBot on'));
+  await bot.handleUpdate(message(GROUP, '/grid@KometaTestBot on'));
   assert.equal(store.chat(GROUP.id).morning, 1);
   assert.match(sent.at(-1).text, /включена/);
-  await bot.handleUpdate(message(GROUP, '/morning@OtherBot off'));
+  await bot.handleUpdate(message(GROUP, '/grid@OtherBot off'));
   assert.equal(store.chat(GROUP.id).morning, 1, 'команда другому боту');
 });
 
 test('новый чат: бот молчит, ничего не запоминает и слушает только админа', async () => {
   const { bot, sent, posts } = makeBot({ roles: { 21: 'administrator', 22: 'member' } });
   await bot.handleUpdate(added(GROUP));
-  for (const text of ['/rates', '/chart', '/help', '@KometaTestBot какой курс', 'Комета, какая себестоимость?', '/morning', '/morning on']) {
+  for (const text of ['/rates', '/chart', '/help', '@KometaTestBot какой курс', 'Комета, какая себестоимость?', '/grid', '/grid on']) {
     await bot.handleUpdate(message(GROUP, text, { id: 22 }));
   }
   await bot.handleUpdate(message(GROUP, '/rates', { id: 21 }));
-  await bot.morningPost(at('2026-12-29T02:00:00Z'));
-  await bot.clientRates(at('2026-12-29T02:00:00Z'));
+  await bot.morningPost(at('2026-12-29T07:00:00Z'));
+  await bot.clientRates(at('2026-12-29T08:30:00Z'));
   assert.equal(sent.length + posts.length + net.asked.length, 0);
   assert.equal(store.recent(GROUP.id, 10).length, 0, 'переписку клиентов не храним');
   // Участник такого чата и в личке курсов команды не получит
   await bot.handleUpdate(message(dm({ id: 21 }), 'какой курс', { id: 21 }));
   assert.doesNotMatch(sent.pop().text, /₽/);
-  await bot.handleUpdate(message(GROUP, '/morning on', { id: 21 }));
+  await bot.handleUpdate(message(GROUP, '/grid on', { id: 21 }));
   assert.deepEqual([store.chat(GROUP.id).team, store.chat(GROUP.id).morning], [1, 1]);
   await bot.handleUpdate(message(GROUP, '/rates', { id: 22 }));
   assert.match(sent.at(-1).text, /^Баты сейчас/);
@@ -306,13 +306,13 @@ USDT → юани: 1 ₮ = курс по запросу
 🤩 Kometa Exchange — деньги на нужной орбите.`;
 const plain = (html) => html.replace(/<[^>]+>/g, '');
 
-test('главная группа: каждый день в 9:00 видео и цены сайта в теме 5, слово в слово по образцу', async () => {
+test('главная группа: каждый день в 15:30 видео и цены сайта в теме 5, слово в слово по образцу', async () => {
   const { bot, sent, posts } = makeBot();
   await bot.handleUpdate(added(MAIN));
-  await bot.clientRates(at('2026-12-29T01:59:00Z'));
-  assert.equal(posts.length, 0, '8:59 — рано');
-  await bot.clientRates(at('2026-12-29T02:00:00Z'));
-  await bot.clientRates(at('2026-12-29T02:10:00Z'));
+  await bot.clientRates(at('2026-12-29T08:29:00Z'));
+  assert.equal(posts.length, 0, '15:29 — рано');
+  await bot.clientRates(at('2026-12-29T08:30:00Z'));
+  await bot.clientRates(at('2026-12-29T08:40:00Z'));
   assert.equal(posts.length, 1);
   const form = posts[0];
   assert.deepEqual([form.get('chat_id'), form.get('message_thread_id'), form.get('parse_mode')], [String(MAIN.id), '5', 'HTML']);
@@ -320,12 +320,12 @@ test('главная группа: каждый день в 9:00 видео и �
   assert.ok(plain(form.get('caption')).length <= 1024, 'предел подписи в Telegram');
   assert.ok(form.get('animation').size > 100000);
   // Сетке с себестоимостью здесь не место, даже если её попросят
-  await bot.morningPost(at('2026-12-29T02:00:00Z'));
-  await bot.handleUpdate(message(MAIN, '/morning on', undefined, { sender_chat: MAIN }));
+  await bot.morningPost(at('2026-12-29T07:00:00Z'));
+  await bot.handleUpdate(message(MAIN, '/grid on', undefined, { sender_chat: MAIN }));
   assert.equal(store.chat(MAIN.id).team, 0);
   assert.ok(sent.every((m) => !/Себестоимость QR/.test(m.text)));
-  net.site = sitePrices('2026-12-30T01:30:00Z');
-  await bot.clientRates(at('2026-12-30T02:00:00Z'));
+  net.site = sitePrices('2026-12-30T08:00:00Z');
+  await bot.clientRates(at('2026-12-30T08:30:00Z'));
   assert.match(plain(posts[1].get('caption')), /Курс на 30\.12/);
 });
 
@@ -333,16 +333,16 @@ test('нет курса или он устарел — поста нет, пок
   const { bot, posts, fail } = makeBot();
   await bot.handleUpdate(added(MAIN));
   net.site = sitePrices('2026-12-28T19:00:00Z');
-  await assert.rejects(bot.clientRates(at('2026-12-29T02:00:00Z')), /устарел/);
-  net.site = sitePrices('2026-12-29T02:00:00Z').filter((p) => p.from !== 'THB');
-  await assert.rejects(bot.clientRates(at('2026-12-29T02:05:00Z')), /нет курса THB → RUB/);
-  net.site = sitePrices('2026-12-29T02:00:00Z').filter((p) => p.from !== 'KEY');
+  await assert.rejects(bot.clientRates(at('2026-12-29T08:30:00Z')), /устарел/);
+  net.site = sitePrices('2026-12-29T08:00:00Z').filter((p) => p.from !== 'THB');
+  await assert.rejects(bot.clientRates(at('2026-12-29T08:35:00Z')), /нет курса THB → RUB/);
+  net.site = sitePrices('2026-12-29T08:00:00Z').filter((p) => p.from !== 'KEY');
   fail.post = true;
-  await bot.clientRates(at('2026-12-29T02:10:00Z'));
+  await bot.clientRates(at('2026-12-29T08:40:00Z'));
   fail.post = false;
-  await bot.clientRates(at('2026-12-29T02:12:00Z'));
+  await bot.clientRates(at('2026-12-29T08:42:00Z'));
   assert.equal(posts.length, 0, 'пять минут ещё не прошли');
-  await bot.clientRates(at('2026-12-29T02:15:00Z'));
+  await bot.clientRates(at('2026-12-29T08:45:00Z'));
   assert.equal(posts.length, 1);
   assert.doesNotMatch(posts[0].get('caption'), /ключ/, 'ключи сняты с сайта — нет их и в посте');
 });
@@ -355,7 +355,7 @@ test('/post on включает курс в теме, где написана к
   await bot.handleUpdate(message(GROUP, '/post on', OWNER, { is_topic_message: true, message_thread_id: 77 }));
   assert.deepEqual([store.chat(GROUP.id).post, store.chat(GROUP.id).topic, store.chat(GROUP.id).team], [1, 77, 0]);
   assert.equal(sent.at(-1).message_thread_id, 77);
-  await bot.clientRates(at('2026-12-29T02:00:00Z'));
+  await bot.clientRates(at('2026-12-29T08:30:00Z'));
   assert.equal(posts.at(-1).get('message_thread_id'), '77');
   await bot.handleUpdate(message(GROUP, '/post off'));
   assert.equal(store.chat(GROUP.id).post, 0);
