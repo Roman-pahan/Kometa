@@ -83,7 +83,10 @@ const call = (name, args = {}) => ({ output: [{ type: 'function_call', name, cal
 function makeBot({ roles = {}, fail = {} } = {}) {
   const sent = [];
   const posts = [];
+  const left = [];
   const tg = async (method, body) => {
+    if (method === 'leaveChat') left.push(body.chat_id);
+    if (method === 'getChatMember' && body.chat_id === '@Kometa_Exchange') return { status: body.user_id === OWNER.id ? 'creator' : 'member' };
     if (method === 'getChatMember') return { status: roles[body.user_id] || 'left' };
     if (fail.send && method === 'sendMessage') throw new Error('Telegram sendMessage: сбой');
     if (method === 'sendMessage') sent.push(body);
@@ -95,7 +98,7 @@ function makeBot({ roles = {}, fail = {} } = {}) {
   };
   const bot = aiBot.createBot({ store, rates: lib.createRates(store), tg, siteContact: () => 'Kometa_ex', sitePrices: () => net.site });
   bot.setMe(BOT);
-  return { bot, sent, posts, fail };
+  return { bot, sent, posts, left, fail };
 }
 const added = (chat, from = OWNER, state = { status: 'administrator', can_post_messages: true }) => ({ my_chat_member: { chat, from, new_chat_member: state } });
 let nextId = 1;
@@ -183,7 +186,27 @@ test('общий вопрос — готовая сводка, частный �
 
 // ---------- свои и чужие чаты ----------
 
-test('первый добавивший — владелец, его первый чат получает сетку, чужие чаты не подключаются', async () => {
+test('чужой добавил бота первым — бот выходит, владельцем его не считает и курсов не даёт', async () => {
+  const { bot, sent, left } = makeBot({ roles: { 66: 'creator' } });
+  const foreign = { id: -5, title: 'Чужой', type: 'group' };
+  const stranger = { id: 66, username: 'thief' };
+  await bot.handleUpdate(added(foreign, stranger));
+  assert.deepEqual([left, store.chats().length, store.get('owner')], [[-5], 0, null]);
+  for (const text of ['/grid on', '/post on', '/rates']) await bot.handleUpdate(message(foreign, text, stranger));
+  assert.equal(sent.length, 0);
+  for (const text of ['/start', '/rates', 'какой курс', '/grid on']) {
+    await bot.handleUpdate(message(dm(stranger), text, stranger));
+  }
+  assert.equal(sent.length, 1, 'на поток сообщений — один ответ в полминуты');
+  assert.match(sent[0].text, /@Kometa_ex/);
+  assert.doesNotMatch(sent[0].text, /₽|₮|%/);
+  assert.equal(store.recent(66, 10).length, 0, 'чужую переписку не храним');
+  // Аккаунт оператора с сайта — свой, даже если он не админ группы
+  await bot.handleUpdate(added(GROUP, { id: 12, username: 'kometa_EX' }));
+  assert.deepEqual([store.chats().length, store.get('owner')], [1, '12']);
+});
+
+test('первый свой — владелец, его первый чат получает сетку, чужие чаты не подключаются', async () => {
   const { bot, sent } = makeBot();
   await join(bot, CHANNEL);
   await bot.handleUpdate(added({ id: -5, title: 'Чужой', type: 'group' }, { id: 66 }));
@@ -195,12 +218,14 @@ test('первый добавивший — владелец, его первы�
   assert.equal(store.chat(CHANNEL.id), null);
 });
 
-test('анонимный админ не становится владельцем для всего Telegram', async () => {
-  const { bot } = makeBot();
+test('анонимного админа не узнать: чат не подключаем', async () => {
+  const { bot, left } = makeBot();
   const anonymous = { id: 1087968824, is_bot: true, username: 'GroupAnonymousBot' };
   await bot.handleUpdate(added(GROUP, anonymous));
-  await bot.handleUpdate(added({ id: -5, title: 'Чужой', type: 'group' }, anonymous));
-  assert.deepEqual(store.chats().map((c) => c.title), ['Рабочий чат']);
+  assert.deepEqual([left, store.chats().length], [[GROUP.id], 0]);
+  // Кроме главной группы: она своя, кто бы ни добавил
+  await bot.handleUpdate(added(MAIN, anonymous));
+  assert.deepEqual([store.chat(MAIN.id).post, store.get('owner')], [1, null]);
 });
 
 test('в личке отвечаем команде; посторонний и подписчик канала курсов не видят', async () => {

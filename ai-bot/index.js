@@ -12,9 +12,9 @@
  *   TG_AI_CHATS     — необязательно: номера чатов через запятую, если хочется
  *                     задать их руками, а не добавлением бота в чат
  *
- * Свои чаты бот узнаёт сам. Кто первым добавил его в группу или канал, тот
- * владелец. Дальше бот обслуживает только чаты, куда его добавил владелец,
- * остальные не слушает.
+ * Свои чаты бот узнаёт сам: это главная группа @Kometa_Exchange и чаты, куда его
+ * добавил её админ или аккаунт оператора с сайта. Первый из них — владелец. Из
+ * остальных чатов бот сразу выходит: посторонний не должен им распоряжаться.
  *
  * Чаты бывают двух видов. В новом чате бот молчит и команд от участников не
  * слушает: там могут быть клиенты, а он знает себестоимость. Админ включает
@@ -127,8 +127,17 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
     return ['creator', 'administrator'].includes(m.status);
   }
 
+  /** Свой ли человек: аккаунт оператора с сайта или админ главной группы. Анонима не узнать — не свой. */
+  async function isOurs(user) {
+    if (user.is_bot) return false;
+    const contact = siteContact();
+    if (contact && String(user.username || '').toLowerCase() === contact.toLowerCase()) return true;
+    const m = await tg('getChatMember', { chat_id: '@' + clientPost.GROUP, user_id: user.id }).catch(() => ({}));
+    return ['creator', 'administrator'].includes(m.status);
+  }
+
   /** Бота добавили в чат, убрали из него или сменили права */
-  function onMembership({ chat, from, new_chat_member: state }) {
+  async function onMembership({ chat, from, new_chat_member: state }) {
     if (isPrivate(chat)) return;
     const inside = ['member', 'administrator'].includes(state.status);
     if (!inside) {
@@ -141,14 +150,13 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
     if (store.chat(chat.id)) return;
     // Главная группа своя, кто бы ни добавил туда бота; владельцем это не делает
     if (clientPost.isMain(chat)) return connect(chat);
-    const owner = store.get('owner');
-    // Анонимный админ приходит под общим для всего Telegram служебным ботом: чат
-    // подключаем, но владельцем такого не записываем — им назвался бы кто угодно
-    if (owner === null) store.set('owner', from.is_bot ? 'аноним' : from.id);
-    if (owner === null || String(from.id) === owner || pinned().includes(String(chat.id))) {
+    if (pinned().includes(String(chat.id)) || String(from.id) === store.get('owner')) return connect(chat);
+    if (await isOurs(from)) {
+      if (store.get('owner') === null) store.set('owner', from.id);
       return connect(chat);
     }
-    console.log(`[ai-bot] чужой чат «${chat.title}» (${chat.id}) — не обслуживаю`);
+    console.log(`[ai-bot] чужой чат «${chat.title}» (${chat.id}) — выхожу`);
+    await tg('leaveChat', { chat_id: chat.id });
   }
 
   /** Чаты команды, в которых состоит человек; владельцу — все. Пусто и не владелец — посторонний. */

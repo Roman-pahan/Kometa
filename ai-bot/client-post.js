@@ -77,4 +77,4 @@ function build(chatId, topic, text) {
 
 const isMain = (chat) => String(chat.username || '').toLowerCase() === GROUP.toLowerCase();
 
-module.exports = { caption, build, isMain, TOPIC };
+module.exports = { caption, build, isMain, GROUP, TOPIC };
