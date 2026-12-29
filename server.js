@@ -11,6 +11,7 @@ const { notifyAdmin, notifyAdminSafe, detectChatId, isConfigured: tgConfigured }
 const { buildClientRecap } = require('./order-recap');
 const tracking = require('./tracking');
 const tgVerify = require('./tg-verify');
+const aiBot = require('./ai-bot');
 const { clientIp, rateLimit, reset: resetLimit, hashPassword, hashPasswordSync, verifyPassword, TooBusyError } = require('./security');
 
 const PORT = process.env.PORT || 3210;
@@ -1653,6 +1654,13 @@ setInterval(housekeeping, 24 * 60 * 60 * 1000).unref();
 startAutoRefresh();
 // Бот верификации. Без токена он выключен, сайт работает как раньше. Адрес
 // для кнопки берётся из PUBLIC_URL: Mini App открывается только по https.
-tgVerify.mount(app, { baseUrl: (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '') });
+const baseUrl = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
+tgVerify.mount(app, { baseUrl });
+// ИИ-бот команды: курсы, ежедневная сетка, вопросы. База у него своя.
+aiBot.mount(app, {
+  baseUrl,
+  dbFile: process.env.AI_DB_FILE || path.join(__dirname, 'data', 'ai-bot.db'),
+  siteContact: () => getSetting('telegram_username'),
+});
 
 app.listen(PORT, () => console.log(`[server] http://localhost:${PORT}`));
