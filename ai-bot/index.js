@@ -116,8 +116,22 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
 
   function connect(chat) {
     store.addChat({ id: chat.id, title: chat.title, type: chat.type });
-    if (clientPost.isMain(chat)) store.setPost(chat.id, true, clientPost.TOPIC);
+    if (clientPost.isMain(chat)) {
+      store.setPost(chat.id, true, clientPost.TOPIC);
+      store.set('main', chat.id);
+    }
     console.log(`[ai-bot] подключён чат «${chat.title}» (${chat.type}, ${chat.id})${store.chat(chat.id).post ? ', курс для клиентов — сюда' : ''}`);
+  }
+
+  let mainStatus = '';
+  /** Главную группу ищем сами: Telegram не всегда сообщает, что бота в неё добавили */
+  async function findMain() {
+    if (store.chat(store.get('main'))) return;
+    const chat = await tg('getChat', { chat_id: '@' + clientPost.GROUP });
+    const { status } = await tg('getChatMember', { chat_id: chat.id, user_id: me.id });
+    if (['member', 'administrator'].includes(status)) return connect(chat);
+    if (status !== mainStatus) console.log(`[ai-bot] в главной группе «${chat.title}» меня нет (${status})`);
+    mainStatus = status;
   }
 
   /** Командует ли сообщением админ чата. Канал и анонимный админ пишут от имени самого чата. */
@@ -448,14 +462,25 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
     for (const c of (await publish(due, now)).done) store.set('post:' + c.id, day);
   }
 
+  /** Первый пост в главную группу — сразу, как она нашлась, не дожидаясь POST_TIME. Один раз. */
+  async function firstPost(now = Date.now()) {
+    const main = store.chat(store.get('main'));
+    if (!main || !main.post || store.get('first_post') !== null || (postTry.get('first') || 0) > now) return;
+    postTry.set('first', now + MORNING_RETRY_MS);
+    const done = store.get('post:' + main.id) === lib.thaiDay(now) || (await publish([main], now)).done.length;
+    if (done) store.set('first_post', lib.thaiDay(now));
+  }
+
   async function tick(now = Date.now()) {
+    await findMain().catch((err) => console.error('[ai-bot] главная группа:', err.message));
     await morningPost(now).catch((err) => console.error('[ai-bot] сетка:', err.message));
     await clientRates(now).catch((err) => console.error('[ai-bot] курс для клиентов:', err.message));
+    await firstPost(now).catch((err) => console.error('[ai-bot] первый пост:', err.message));
     // 23:00 по Таиланду — час фиксации: берём курс ЦБ на завтра
     if (lib.thaiHour(now) === 23) await rates.tomorrow(now).catch((err) => console.error('[ai-bot] фиксация:', err.message));
   }
 
-  return { handleUpdate, morningPost, clientRates, tick, setMe: (user) => { me = user; } };
+  return { handleUpdate, morningPost, clientRates, findMain, firstPost, tick, setMe: (user) => { me = user; } };
 }
 
 /** Подключает бота к серверу. Без токена выключен, сайт работает как раньше. */
@@ -507,6 +532,7 @@ function mount(app, { baseUrl, dbFile, siteContact, sitePrices }) {
         `${me.can_read_all_group_messages ? '' : '; режим приватности включён: в группах вижу только обращения'}` +
         `${brain.cfg().key ? '' : '; нет OPENAI_API_KEY — отвечаю только про курсы'}`);
       setInterval(() => bot.tick(), 60 * 1000).unref();
+      bot.tick();
     } catch (err) {
       const wait = Math.min(30 * attempt, 300);
       console.error(`[ai-bot] не подключился: ${err.message} — повторю через ${wait} с`);

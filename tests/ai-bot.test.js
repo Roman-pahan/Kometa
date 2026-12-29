@@ -37,7 +37,7 @@ const sitePrices = (time) => [
 beforeEach(() => {
   dbFile = path.join(os.tmpdir(), `kometa-ai-${crypto.randomBytes(6).toString('hex')}.db`);
   store = openStore(dbFile);
-  net = { cbr: true, bitkub: { bid: 34.04, ask: 34.05 }, ai: [], asked: [], files: {}, site: sitePrices('2026-12-29T08:00:00Z') };
+  net = { cbr: true, bitkub: { bid: 34.04, ask: 34.05 }, ai: [], asked: [], files: {}, inMain: 'left', site: sitePrices('2026-12-29T08:00:00Z') };
   realFetch = global.fetch;
   global.fetch = async (url, options = {}) => {
     const json = (body, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => body });
@@ -86,6 +86,8 @@ function makeBot({ roles = {}, fail = {} } = {}) {
   const left = [];
   const tg = async (method, body) => {
     if (method === 'leaveChat') left.push(body.chat_id);
+    if (method === 'getChat') return MAIN;
+    if (method === 'getChatMember' && body.user_id === BOT.id) return { status: net.inMain };
     if (method === 'getChatMember' && body.chat_id === '@Kometa_Exchange') return { status: body.user_id === OWNER.id ? 'creator' : 'member' };
     if (method === 'getChatMember') return { status: roles[body.user_id] || 'left' };
     if (fail.send && method === 'sendMessage') throw new Error('Telegram sendMessage: сбой');
@@ -377,6 +379,31 @@ test('нет курса или он устарел — поста нет, пок
   await bot.clientRates(at('2026-12-29T08:45:00Z'));
   assert.equal(posts.length, 1);
   assert.doesNotMatch(posts[0].get('caption'), /ключ/, 'ключи сняты с сайта — нет их и в посте');
+});
+
+test('главную группу бот находит сам и сразу выкладывает первый пост — один раз', async () => {
+  const { bot, posts, fail } = makeBot();
+  const early = (m) => at('2026-12-29T01:00:00Z') + m * 60000;   // 8:00 по Таиланду
+  net.site = sitePrices('2026-12-29T00:30:00Z');
+  await bot.findMain();
+  await bot.firstPost(early(0));
+  assert.deepEqual([store.chats().length, posts.length], [0, 0], 'бота в группе нет');
+  net.inMain = 'administrator';
+  await bot.findMain();
+  await bot.findMain();
+  assert.deepEqual(store.chats().map((c) => [c.id, c.post, c.topic, c.team]), [[String(MAIN.id), 1, 5, 0]]);
+  fail.post = true;
+  await bot.firstPost(early(1));
+  fail.post = false;
+  await bot.firstPost(early(2));
+  assert.equal(posts.length, 0, 'повтор — через пять минут');
+  await bot.firstPost(early(6));
+  await bot.firstPost(early(20));
+  assert.equal(posts.length, 1);
+  await bot.clientRates(at('2026-12-29T08:30:00Z') - 7200000);
+  net.site = sitePrices('2026-12-29T08:00:00Z');
+  await bot.clientRates(at('2026-12-29T08:30:00Z'));
+  assert.equal(posts.length, 2, 'в 15:30 — обычный пост');
 });
 
 test('/post now публикует сразу: из лички — во все группы с курсом, чужому — нет', async () => {
