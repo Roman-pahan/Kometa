@@ -268,6 +268,27 @@ test('сетка — в 14:00 по Таиланду, один раз, тольк
   assert.equal(sent.length, 2, 'назавтра — снова');
 });
 
+test('чат команды: сетка сразу, дальше каждый день в 14:00; выключенная сама не включается', async () => {
+  const { bot, sent, fail } = makeBot();
+  const team = { id: -5513316242, title: 'Реклама Kometa Exchange', type: 'group' };
+  await bot.firstGrid(at('2026-12-29T00:00:00Z'));
+  assert.equal(sent.length, 0, 'бота там ещё нет');
+  await bot.handleUpdate(added(team));
+  await bot.handleUpdate(added(GROUP));
+  fail.send = true;
+  await bot.firstGrid(at('2026-12-29T00:01:00Z'));
+  fail.send = false;
+  await bot.firstGrid(at('2026-12-29T00:06:00Z'));
+  await bot.firstGrid(at('2026-12-29T00:20:00Z'));
+  assert.deepEqual(sent.map((m) => m.chat_id), ['-5513316242']);
+  assert.match(sent[0].text, /^Баты сейчас:/);
+  await bot.morningPost(at('2026-12-29T07:00:00Z'));
+  assert.deepEqual(sent.map((m) => m.chat_id), ['-5513316242', '-5513316242'], 'в 14:00 — по расписанию и только туда');
+  await bot.handleUpdate(message(team, '/grid off'));
+  await bot.firstGrid(at('2026-12-30T00:20:00Z'));
+  assert.equal(store.chat(team.id).morning, 0);
+});
+
 test('не вышло — повтор через пять минут, без свежих курсов не публикуем', async () => {
   const { bot, sent, fail } = makeBot({ fail: { send: true } });
   await join(bot, CHANNEL);

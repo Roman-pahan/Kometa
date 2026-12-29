@@ -38,6 +38,7 @@ const STALE_MS = 10 * 60 * 1000;              // на то, что пролеж�
 // Время по Таиланду
 const GRID_TIME = '14:00';                    // сетка команде
 const POST_TIME = '15:30';                    // курс клиентам
+const TEAM_CHAT = '-5513316242';              // «Реклама Kometa Exchange»: чат команды, сетка включена сразу
 const MORNING_RETRY_MS = 5 * 60 * 1000;
 const MEMBER_CACHE_MS = 10 * 60 * 1000;
 const BUSINESS_PAUSE_MS = 5 * 60 * 1000;      // без обращения: по делу — не чаще
@@ -414,6 +415,34 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
 
   // ---------- по расписанию ----------
 
+  /** Отправить сетку в эти чаты; вернёт те, куда дошло */
+  async function sendGrid(chats, now) {
+    const r = await rates.collect({ now, rupiah: false });
+    // Без курса или со старым замером не публикуем: через пять минут попробуем ещё раз
+    if (!r.qr.value || !r.thb || now - Date.parse(r.thb.quote.at) > MORNING_RETRY_MS) throw new Error('нет свежих курсов для сетки');
+    const done = [];
+    for (const c of chats) {
+      try {
+        await send(c.id, lib.bahtReport(r));
+        done.push(c);
+        console.log(`[ai-bot] сетка отправлена в «${c.title}»`);
+      } catch (err) {
+        console.error(`[ai-bot] сетка в «${c.title}»:`, err.message);
+      }
+    }
+    return done;
+  }
+
+  /** Чат команды: включаем ежедневную сетку и первую шлём сразу. Один раз: выключат — не вернём. */
+  async function firstGrid(now = Date.now()) {
+    const team = store.chat(TEAM_CHAT);
+    if (!team || store.get('first_grid') !== null || (morningTry.get('first') || 0) > now) return;
+    morningTry.set('first', now + MORNING_RETRY_MS);
+    store.setTeam(team.id);
+    store.setMorning(team.id, true);
+    if ((await sendGrid([team], now)).length) store.set('first_grid', lib.thaiDay(now));
+  }
+
   /** Раз в день в GRID_TIME — сетка. Не вышло — повторяем, пока день не кончился. */
   async function morningPost(now = Date.now()) {
     if (lib.thaiTime(now) < GRID_TIME) return;
@@ -421,18 +450,7 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
     const due = store.chats().filter((c) => c.morning && store.get('morning:' + c.id) !== day && (morningTry.get(c.id) || 0) <= now);
     if (!due.length) return;
     for (const c of due) morningTry.set(c.id, now + MORNING_RETRY_MS);
-    const r = await rates.collect({ now, rupiah: false });
-    // Без курса или со старым замером не публикуем: через пять минут попробуем ещё раз
-    if (!r.qr.value || !r.thb || now - Date.parse(r.thb.quote.at) > MORNING_RETRY_MS) throw new Error('нет свежих курсов для сетки');
-    const text = lib.bahtReport(r);
-    for (const c of due) {
-      try {
-        await send(c.id, text);
-        store.set('morning:' + c.id, day);
-      } catch (err) {
-        console.error(`[ai-bot] сетка в «${c.title}»:`, err.message);
-      }
-    }
+    for (const c of await sendGrid(due, now)) store.set('morning:' + c.id, day);
   }
 
   /** Отправить курс для клиентов в эти чаты. Нет свежих цен на сайте — ошибка, и никуда не уходит. */
@@ -475,12 +493,13 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
     await findMain().catch((err) => console.error('[ai-bot] главная группа:', err.message));
     await morningPost(now).catch((err) => console.error('[ai-bot] сетка:', err.message));
     await clientRates(now).catch((err) => console.error('[ai-bot] курс для клиентов:', err.message));
+    await firstGrid(now).catch((err) => console.error('[ai-bot] первая сетка:', err.message));
     await firstPost(now).catch((err) => console.error('[ai-bot] первый пост:', err.message));
     // 23:00 по Таиланду — час фиксации: берём курс ЦБ на завтра
     if (lib.thaiHour(now) === 23) await rates.tomorrow(now).catch((err) => console.error('[ai-bot] фиксация:', err.message));
   }
 
-  return { handleUpdate, morningPost, clientRates, findMain, firstPost, tick, setMe: (user) => { me = user; } };
+  return { handleUpdate, morningPost, clientRates, findMain, firstPost, firstGrid, tick, setMe: (user) => { me = user; } };
 }
 
 /** Подключает бота к серверу. Без токена выключен, сайт работает как раньше. */
