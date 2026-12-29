@@ -163,6 +163,13 @@ for (const sql of [
   try { db.exec(sql); } catch (_) { /* колонка уже существует */ }
 }
 
+// Минимум в том, что клиент получает. Баты стол выдаёт от 3 000 ฿, а сколько это
+// в рублях или USDT, меняется вместе с курсом, поэтому хранится само число батов.
+if (!db.prepare('PRAGMA table_info(directions)').all().some(column => column.name === 'min_to')) {
+  db.exec('ALTER TABLE directions ADD COLUMN min_to REAL NOT NULL DEFAULT 0');
+  db.exec("UPDATE directions SET min_to = 3000, min_from = 0 WHERE to_cur = 'THB' AND from_cur IN ('RUB', 'USDT')");
+}
+
 // Сессиям, заведённым до появления срока, он проставляется от даты создания —
 // ровно тот месяц, который был обещан куке. Никто не разлогинивается досрочно.
 db.exec(`UPDATE sessions SET expires_at = datetime(created_at, '+30 days') WHERE expires_at IS NULL`);
@@ -236,10 +243,10 @@ if (ENCRYPT_SECRETS) {
 const DEFAULT_DIRECTIONS = [
   { from_cur: 'USDT', to_cur: 'RUB', label: '₮ → ₽', payment_note: '', markup_pct: 2, min_from: 30, max_from: 15000, sort: 10 },
   { from_cur: 'RUB', to_cur: 'USDT', label: '₽ → ₮', payment_note: '', markup_pct: 2, min_from: 3000, max_from: 1500000, sort: 20 },
-  { from_cur: 'RUB', to_cur: 'THB', label: '₽ → ฿', payment_note: '', markup_pct: 2, min_from: 3000, max_from: 1500000, sort: 30 },
+  { from_cur: 'RUB', to_cur: 'THB', label: '₽ → ฿', payment_note: '', markup_pct: 2, min_from: 0, min_to: 3000, max_from: 1500000, sort: 30 },
   { from_cur: 'THB', to_cur: 'RUB', label: '฿ → ₽', payment_note: '', markup_pct: 2, min_from: 1000, max_from: 500000, sort: 40 },
   { from_cur: 'THB', to_cur: 'USDT', label: '฿ → ₮', payment_note: '', markup_pct: 2, min_from: 1000, max_from: 500000, sort: 50 },
-  { from_cur: 'USDT', to_cur: 'THB', label: '₮ → ฿', payment_note: '', markup_pct: 2, min_from: 30, max_from: 15000, sort: 60 },
+  { from_cur: 'USDT', to_cur: 'THB', label: '₮ → ฿', payment_note: '', markup_pct: 2, min_from: 0, min_to: 3000, max_from: 15000, sort: 60 },
   { from_cur: 'RUB', to_cur: 'CNY', label: '₽ → ¥', payment_note: '', markup_pct: 2.5, min_from: 3000, max_from: 1000000, sort: 70 },
   { from_cur: 'USDT', to_cur: 'CNY', label: '₮ → ¥', payment_note: '', markup_pct: 2.5, min_from: 30, max_from: 15000, sort: 80 },
   { from_cur: 'THB', to_cur: 'CNY', label: '฿ → ¥', payment_note: '', markup_pct: 2.5, min_from: 1000, max_from: 500000, sort: 90 },
@@ -257,12 +264,12 @@ const DEFAULT_DIRECTIONS = [
 // Возвращает число добавленных.
 function restoreDefaultDirections() {
   const ins = db.prepare(`INSERT INTO directions
-    (from_cur, to_cur, label, payment_note, markup_pct, min_from, max_from, sort)
-    VALUES (@from_cur, @to_cur, @label, @payment_note, @markup_pct, @min_from, @max_from, @sort)`);
+    (from_cur, to_cur, label, payment_note, markup_pct, min_from, min_to, max_from, sort)
+    VALUES (@from_cur, @to_cur, @label, @payment_note, @markup_pct, @min_from, @min_to, @max_from, @sort)`);
   const exists = db.prepare('SELECT id FROM directions WHERE from_cur = ? AND to_cur = ?');
   let added = 0;
   for (const d of DEFAULT_DIRECTIONS) {
-    if (!exists.get(d.from_cur, d.to_cur)) { ins.run(d); added++; }
+    if (!exists.get(d.from_cur, d.to_cur)) { ins.run({ min_to: 0, ...d }); added++; }
   }
   return added;
 }
@@ -283,12 +290,12 @@ if (trcRows.length) console.log(`[db] упоминание сети USDT убр�
 const usdtRub = DEFAULT_DIRECTIONS.filter(d =>
   (d.from_cur === 'USDT' && d.to_cur === 'RUB') || (d.from_cur === 'RUB' && d.to_cur === 'USDT'));
 const insDir = db.prepare(`INSERT INTO directions
-  (from_cur, to_cur, label, payment_note, markup_pct, min_from, max_from, sort)
-  VALUES (@from_cur, @to_cur, @label, @payment_note, @markup_pct, @min_from, @max_from, @sort)`);
+  (from_cur, to_cur, label, payment_note, markup_pct, min_from, min_to, max_from, sort)
+  VALUES (@from_cur, @to_cur, @label, @payment_note, @markup_pct, @min_from, @min_to, @max_from, @sort)`);
 const dirExists = db.prepare('SELECT id FROM directions WHERE from_cur = ? AND to_cur = ?');
 let addedDirs = 0;
 for (const d of usdtRub) {
-  if (!dirExists.get(d.from_cur, d.to_cur)) { insDir.run(d); addedDirs++; }
+  if (!dirExists.get(d.from_cur, d.to_cur)) { insDir.run({ min_to: 0, ...d }); addedDirs++; }
 }
 if (addedDirs) console.log(`[db] добавлены направления USDT↔RUB: ${addedDirs}`);
 
@@ -296,7 +303,7 @@ if (addedDirs) console.log(`[db] добавлены направления USDT�
 for (const pair of [['KEY', 'USDT'], ['KEY', 'RUB']]) {
   const wanted = DEFAULT_DIRECTIONS.find(d => d.from_cur === pair[0] && d.to_cur === pair[1]);
   if (wanted && !dirExists.get(pair[0], pair[1])) {
-    insDir.run(wanted);
+    insDir.run({ min_to: 0, ...wanted });
     console.log(`[db] добавлено направление ${wanted.label}`);
   }
 }
@@ -304,7 +311,7 @@ for (const pair of [['KEY', 'USDT'], ['KEY', 'RUB']]) {
 // Миграция: юани стол продаёт и за баты тоже — направления раньше не было.
 const thbCny = DEFAULT_DIRECTIONS.find(d => d.from_cur === 'THB' && d.to_cur === 'CNY');
 if (thbCny && !dirExists.get('THB', 'CNY')) {
-  insDir.run(thbCny);
+  insDir.run({ min_to: 0, ...thbCny });
   console.log('[db] добавлено направление ฿ → ¥');
 }
 

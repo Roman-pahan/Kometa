@@ -63,9 +63,12 @@ const OrderWizard = (() => {
       const amount = Number(a.amount);
       if (!Number.isFinite(amount) || amount <= 0) return 'Введите сумму';
       const min = dir ? Number(dir.min_from) || 0 : 0;
-      return amount < min ? `Минимальная сумма: ${number(min)} ${GIVE[a.give].sign}` : '';
+      return amount < min ? 'Это меньше минимальной суммы' : '';
     }
-    if (step === 'payout') return (PAYOUT[a.get] || {})[a.payout] ? '' : 'Выберите, как получить деньги';
+    if (step === 'payout') {
+      if (!(PAYOUT[a.get] || {})[a.payout]) return 'Выберите, как получить деньги';
+      return a.payout === 'delivery' && !canDeliver(a, dir) ? `Доставка — от ${number(DELIVERY_FROM)} ฿` : '';
+    }
     return '';
   }
 
@@ -94,11 +97,26 @@ const OrderWizard = (() => {
   const number = n => Number(n).toLocaleString('ru-RU', { maximumFractionDigits: 2 });
 
   // Сколько выйдет по курсу витрины. Копейки не обещаем, поэтому вниз.
+  // Меньше 10 000 ฿ не возим. Курса нет — сумму не знаем, решит оператор.
+  const DELIVERY_FROM = 10000;
+  function canDeliver(a, dir) {
+    const out = receive(a, dir);
+    return out == null || out >= DELIVERY_FROM;
+  }
+
+  // Минимум называем в том, в чём он задан: у батов это баты, а рубли по курсу
+  function minText(a, dir) {
+    if (!dir || !dir.min_from) return '';
+    const give = `${number(dir.min_from)} ${GIVE[a.give].sign}`;
+    return dir.min_to ? `Минимум ${number(dir.min_to)} ${GET[a.get].sign} — это ${give}` : `Минимальная сумма: ${give}`;
+  }
+
   function receive(a, dir) {
     if (!dir || dir.rate == null) return null;
     const unit = 10 ** GET[a.get].digits;
-    // Запас нужен дробям: 0,29 × 100 в памяти чуть меньше 29
-    return Math.floor(Number(a.amount) * dir.rate * unit + 1e-6) / unit;
+    // Запас нужен дробям: курс обрезан до восьми знаков, и ровно 3 000 ฿
+    // превращались бы в 2 999
+    return Math.floor(Number(a.amount) * dir.rate * unit + 0.01) / unit;
   }
 
   // Кошелёк или биржа одной строкой
@@ -151,7 +169,7 @@ const OrderWizard = (() => {
     } catch (_) { return null; }
   }
 
-  return { GIVE, GET, PAIRS, SOURCE, PAYOUT, NO_DETAILS, COMMENT, NETWORKS, PAUSED_TEXT, steps, problem, paused, changeGive, changeGet, firstOpen, summary, message, telegramLink, pick, restore, number, receive };
+  return { GIVE, GET, PAIRS, SOURCE, PAYOUT, NO_DETAILS, COMMENT, NETWORKS, PAUSED_TEXT, steps, problem, paused, changeGive, changeGet, firstOpen, summary, message, telegramLink, pick, restore, number, receive, minText, canDeliver };
 })();
 
 if (typeof module !== 'undefined') module.exports = OrderWizard;
@@ -259,17 +277,18 @@ function initOrderWizard(root, { directions, telegram, rublesNotice }) {
     amount: () => `<label class="field"><span>Отдаёте</span>
         <span class="amount-input"><input type="number" inputmode="decimal" min="0" step="any" data-field="amount" value="${esc(a.amount || '')}" placeholder="0">
         <b>${W.GIVE[a.give].sign}</b></span></label>
+      <p class="muted small">${W.minText(a, dirFor(a))}</p>
       <p class="wizard-result" data-result></p>`,
     payout: () => choices('payout', a.get === 'CNY' ? [
       ['alipay', 'Alipay', 'по телефону или почте'],
       ['alipay_qr', 'Alipay по QR', 'пришлёте QR-код в чате'],
     ] : [
       ['atm', 'Банкомат', 'снимете наличные сами'],
-      ['delivery', 'Доставка', 'привезём наличные'],
+      ...(W.canDeliver(a, dirFor(a)) ? [['delivery', 'Доставка', 'привезём наличные']] : []),
       ['transfer', 'Перевод', 'на тайский счёт'],
     ], a.payout) +
       (a.payout === 'alipay' ? input('details', 'Телефон или почта в Alipay (можно уточнить в чате)', 'autocomplete="off"') : '') +
-      (a.payout === 'delivery' ? input('details', 'Куда привезти (можно уточнить в чате)', 'placeholder="Город, улица, дом"') : '') +
+      (a.payout === 'delivery' && W.canDeliver(a, dirFor(a)) ? input('details', 'Куда привезти (можно уточнить в чате)', 'placeholder="Город, улица, дом"') : '') +
       (a.payout === 'transfer' ? input('details', 'Банк и номер счёта (можно уточнить в чате)', 'placeholder="Kasikorn, 123-4-56789-0"') : ''),
     comment: () => `<label class="field"><span>${W.COMMENT[a.give].hint}</span>
         <textarea data-field="comment" rows="3" placeholder="${W.COMMENT[a.give].example}">${esc(a.comment || '')}</textarea></label>`,

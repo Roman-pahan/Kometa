@@ -440,6 +440,32 @@ test('маржа из админки ждёт бота и снимается, к
   assert.deepEqual(await forBot(), {});
 });
 
+test('баты — от 3 000 ฿, а рубли и USDT считаются по курсу', async () => {
+  const push = client => json('/api/agent/rates', {
+    method: 'POST', headers: { 'X-Agent-Token': AGENT_TOKEN }, body: JSON.stringify({ ...BOARD, client: { ...BOARD.client, ...client }, client_channels: { RUB_THB: { qr: client.RUB_THB || BOARD.client.RUB_THB } } }),
+  });
+  const dirs = async () => (await json('/api/public')).data.directions;
+  await push({ RUB_THB: 1 / 2.64, USDT_THB: 33.1 });
+  let list = await dirs();
+  assert.deepEqual([dirOf(list, 'RUB', 'THB').min_from, dirOf(list, 'RUB', 'THB').min_to], [7920, 3000]);
+  assert.deepEqual([dirOf(list, 'USDT', 'THB').min_from, dirOf(list, 'USDT', 'THB').min_to], [91, 3000]);
+  // Остальные направления не тронуты
+  assert.deepEqual([dirOf(list, 'THB', 'RUB').min_from, dirOf(list, 'THB', 'RUB').min_to], [1000, 0]);
+  // Курс изменился — минимум в рублях поехал за ним
+  await push({ RUB_THB: 1 / 3, USDT_THB: 33.1 });
+  list = await dirs();
+  assert.equal(dirOf(list, 'RUB', 'THB').min_from, 9000);
+  // В админке минимум меняется, а сохранение других полей его не стирает
+  const id = dirOf(list, 'RUB', 'THB').id;
+  await asAdmin('/api/admin/directions/' + id, { method: 'PATCH', body: JSON.stringify({ min_to: 5000 }) });
+  assert.equal(dirOf(await dirs(), 'RUB', 'THB').min_from, 15000);
+  await asAdmin('/api/admin/directions/' + id, { method: 'PATCH', body: JSON.stringify({ payment_note: '' }) });
+  assert.equal(dirOf(await dirs(), 'RUB', 'THB').min_to, 5000);
+  await asAdmin('/api/admin/directions/' + id, { method: 'PATCH', body: JSON.stringify({ min_to: 3000 }) });
+  // Следующим тестам нужен исходный набор
+  await push({});
+});
+
 test('страница админки не зовёт функций, которых нет', () => {
   // Однажды общая функция уехала в другой файл, и вкладка с курсами молча опустела
   const read = file => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');

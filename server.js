@@ -540,6 +540,13 @@ app.get('/api/site', (req, res) => {
   });
 });
 
+// Наименьшая сумма, которую клиент отдаёт. Если минимум задан в том, что он
+// получает, пересчитываем его по курсу и округляем вверх до целого.
+function minFrom(dir, rate) {
+  const byResult = dir.min_to && rate ? Math.ceil(dir.min_to / rate - 1e-6) : 0;
+  return Math.max(dir.min_from || 0, byResult);
+}
+
 app.get('/api/public', (req, res) => {
   const dirs = db.prepare('SELECT * FROM directions WHERE enabled = 1 ORDER BY sort, id').all();
   const directions = dirs.map(d => {
@@ -548,7 +555,7 @@ app.get('/api/public', (req, res) => {
     const byChannel = directionChannels(d);
     return {
       id: d.id, from_cur: d.from_cur, to_cur: d.to_cur, label: d.label,
-      payment_note: d.payment_note, min_from: d.min_from,
+      payment_note: d.payment_note, min_from: minFrom(d, rate), min_to: d.min_to,
       // Восемь знаков: обратный курс должен разворачиваться в ту же цену
       rate: rate != null ? Number(rate.toFixed(8)) : null,
       // Направление без цены не «сломано», а считается по запросу
@@ -675,7 +682,8 @@ app.post('/api/orders', requireAuth, limitOrders, (req, res) => {
   if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Некорректная сумма' });
   // Потолка у направлений нет: крупную сумму оператор обсуждает лично, а не
   // отбивает формой. Колонка max_from в базе осталась, но нигде не читается.
-  if (dir.min_from && amount < dir.min_from) return res.status(400).json({ error: `Минимальная сумма: ${dir.min_from} ${dir.from_cur}` });
+  const least = minFrom(dir, directionRate(dir).rate);
+  if (amount < least) return res.status(400).json({ error: `Минимальная сумма: ${least} ${dir.from_cur}` });
   if (!contact || !String(contact).trim()) return res.status(400).json({ error: 'Укажите контакт (Telegram)' });
   // Курс считается по выбранному способу отправки: у каждого он свой
   const { rate, source } = directionRate(dir, channel || undefined);
@@ -1306,6 +1314,7 @@ function directionFields(body) {
       ? body.price_mode
       : (Number(body.manual_rate) > 0 ? 'manual' : 'bot'),
     min_from: Number(body.min_from) || 0,
+    min_to: Number(body.min_to) || 0,
     max_from: Number(body.max_from) || 0,
     enabled: body.enabled ? 1 : 0,
     sort: Number(body.sort) || 100,
@@ -1317,8 +1326,8 @@ app.post('/api/admin/directions', requireAdmin, (req, res) => {
   if (!f.from_cur || !f.to_cur) return res.status(400).json({ error: 'Укажите валюты (например THB и RUB)' });
   if (!f.label) f.label = `${f.from_cur} → ${f.to_cur}`;
   const info = db.prepare(`
-    INSERT INTO directions (from_cur, to_cur, label, payment_note, markup_pct, manual_rate, min_from, max_from, enabled, sort, price_mode)
-    VALUES (@from_cur, @to_cur, @label, @payment_note, @markup_pct, @manual_rate, @min_from, @max_from, @enabled, @sort, @price_mode)
+    INSERT INTO directions (from_cur, to_cur, label, payment_note, markup_pct, manual_rate, min_from, min_to, max_from, enabled, sort, price_mode)
+    VALUES (@from_cur, @to_cur, @label, @payment_note, @markup_pct, @manual_rate, @min_from, @min_to, @max_from, @enabled, @sort, @price_mode)
   `).run(f);
   res.json({ ok: true, id: info.lastInsertRowid });
 });
@@ -1335,7 +1344,7 @@ app.patch('/api/admin/directions/:id', requireAdmin, (req, res) => {
   const f = directionFields({ ...dir, ...req.body, price_mode: askedMode, enabled: req.body.enabled ?? !!dir.enabled });
   db.prepare(`
     UPDATE directions SET from_cur=@from_cur, to_cur=@to_cur, label=@label, payment_note=@payment_note,
-      markup_pct=@markup_pct, manual_rate=@manual_rate, min_from=@min_from, max_from=@max_from,
+      markup_pct=@markup_pct, manual_rate=@manual_rate, min_from=@min_from, min_to=@min_to, max_from=@max_from,
       enabled=@enabled, sort=@sort, price_mode=@price_mode WHERE id=@id
   `).run({ ...f, id: dir.id });
   res.json({ ok: true });

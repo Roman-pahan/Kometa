@@ -29,6 +29,30 @@ test('что получить: баты, юани или USDT за рубли, �
   assert.equal(W.problem('get', yuan, YUAN), '');
 });
 
+test('минимум задан в батах: называем баты и сколько это в рублях', () => {
+  const dir = { min_from: 7950, min_to: 3000, rate: Number((1 / 2.65).toFixed(8)) };
+  const clean = t => t.replace(/\u00a0/g, ' ');
+  assert.match(W.problem('amount', { ...rubles, amount: '7949' }, dir), /меньше минимальной/);
+  assert.equal(clean(W.minText(rubles, dir)), 'Минимум 3 000 ฿ — это 7 950 ₽');
+  assert.equal(W.problem('amount', { ...rubles, amount: '7950' }, dir), '');
+  // Ровно минимум — это 3 000 батов, а не 2 999 из-за обрезанного курса
+  assert.equal(W.receive({ ...rubles, amount: '7950' }, dir), 3000);
+});
+
+test('доставка — от 10 000 ฿', () => {
+  const dir = { min_from: 7920, min_to: 3000, rate: Number((1 / 2.64).toFixed(8)) };
+  const order = amount => ({ ...rubles, amount, payout: 'delivery', details: 'Паттайя' });
+  assert.equal(W.canDeliver(order('26399'), dir), false);
+  assert.equal(W.canDeliver(order('26400'), dir), true, 'ровно 10 000 ฿ уже везём');
+  assert.match(W.problem('payout', order('26399'), dir), /Доставка — от/);
+  assert.equal(W.problem('payout', { ...order('26399'), payout: 'atm' }, dir), '');
+  // Уменьшили сумму после выбора доставки — вопрос о получении открывается снова
+  assert.equal(W.firstOpen(order('26399'), () => dir), 'payout');
+  assert.equal(W.firstOpen(order('26400'), () => dir), 'review');
+  // Без курса сумму не знаем: решит оператор
+  assert.equal(W.canDeliver(order('100'), { rate: null }), true);
+});
+
 test('нет наших продавцов юаня — юань не продаём', () => {
   assert.match(W.problem('get', yuan, PAUSED), /Технические работы/);
   // Повтор старой заявки на юани останавливается на выборе, а не уходит оператору
@@ -67,7 +91,7 @@ test('с биржи нужно название, с кошелька — адр�
 
 test('сумма: пустая, меньше минимума и без известного минимума', () => {
   assert.match(W.problem('amount', { give: 'RUB' }, RUB), /Введите сумму/);
-  assert.match(W.problem('amount', { give: 'RUB', amount: '100' }, RUB), /Минимальная сумма: 3.000 ₽/);
+  assert.match(W.problem('amount', { give: 'RUB', amount: '100' }, RUB), /меньше минимальной/);
   assert.equal(W.problem('amount', { give: 'RUB', amount: '3000' }, RUB), '');
   assert.equal(W.problem('amount', { give: 'RUB', amount: '1' }, null), '');
 });

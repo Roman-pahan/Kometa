@@ -860,8 +860,12 @@
               <input class="f-manual" type="number" step="any" value="${mode === 'manual' ? d.manual_rate : ''}" placeholder="Например 2.35"></label>
           </div>
 
-          <label class="field mt"><span>Мин. сумма</span>
-            <input class="f-min" type="number" step="any" value="${d.min_from}"></label>
+          <div class="grid2 mt">
+            <label class="field"><span>Мин. отдаёт, ${esc(cur(d.from_cur))}</span>
+              <input class="f-min" type="number" step="any" min="0" value="${d.min_from}"></label>
+            <label class="field"><span>Мин. получает, ${esc(cur(d.to_cur))}</span>
+              <input class="f-min-to" type="number" step="any" min="0" value="${d.min_to}"></label>
+          </div>
           <label class="field mt"><span>Примечание для клиентов</span>
             <input class="f-note" value="${esc(d.payment_note)}"></label>
 
@@ -912,6 +916,7 @@
               markup_pct: marginVal,
               manual_rate: mode === 'manual' ? manualVal : '',
               min_from: card.querySelector('.f-min').value,
+              min_to: card.querySelector('.f-min-to').value,
               enabled: card.querySelector('.f-enabled').checked,
             });
             showMsg(msg, 'Сохранено', 'ok');

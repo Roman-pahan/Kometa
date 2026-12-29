@@ -77,7 +77,7 @@
         <div class="step"><div class="num">1</div><b>Ответьте на вопросы</b><p class="muted small">Что отдаёте, что хотите получить и сколько. Регистрация не нужна.</p></div>
         <div class="step"><div class="num">2</div><b>Отправьте заявку в Telegram</b><p class="muted small">Текст уже готов — останется нажать «Отправить» в чате с оператором.</p></div>
         <div class="step"><div class="num">3</div><b>Оператор подтвердит</b><p class="muted small">Назовёт точный курс и реквизиты. Для оплаты рублями нужна верификация.</p></div>
-        <div class="step"><div class="num">4</div><b>Получите деньги</b><p class="muted small">Баты — через банкомат, доставкой или переводом, юани — на Alipay, USDT — на кошелёк или биржу.</p></div>
+        <div class="step"><div class="num">4</div><b>Получите деньги</b><p class="muted small">Баты — через банкомат, переводом или доставкой от 10 000 ฿, юани — на Alipay, USDT — на кошелёк или биржу.</p></div>
       </div>
     </section>
   </main>
@@ -156,7 +156,8 @@
       button.target = byWizard ? '' : '_blank';
       document.getElementById('fromCurLabel').textContent = cur(dir.from_cur);
       document.getElementById('toCurLabel').textContent = cur(dir.to_cur);
-      limits.textContent = dir.min_from ? `Мин: ${fmtAmount(dir.min_from)} ${cur(dir.from_cur)}` : '';
+      limits.textContent = !dir.min_from ? '' : `Мин: ${fmtAmount(dir.min_from)} ${cur(dir.from_cur)}` +
+        (dir.min_to ? ` (${fmtAmount(dir.min_to)} ${cur(dir.to_cur)})` : '');
       if (dir.rate == null) {
         out.textContent = '—';
         rateLine.textContent = OrderWizard.paused(dir) ? OrderWizard.PAUSED_TEXT : dir.on_request
