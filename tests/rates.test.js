@@ -340,6 +340,9 @@ test('курс держится, пока бот не пришлёт новый,
   // А юань исчез: его курс называют по запросу, вчерашний тут не годится.
   assert.equal(dirOf(dirs, 'USDT', 'CNY').rate, null);
   assert.equal(dirOf(dirs, 'USDT', 'CNY').on_request, true);
+  // Нет цены на юань — нет и продажи: витрина пишет про технические работы
+  assert.equal(dirOf(dirs, 'USDT', 'CNY').paused, true);
+  assert.equal(dirOf(dirs, 'THB', 'RUB').paused, false);
   // Это правило распространяется на все юаневые направления, включая новые.
   for (const [from, to] of [['RUB', 'CNY'], ['THB', 'CNY']]) {
     const dir = dirOf(dirs, from, to);

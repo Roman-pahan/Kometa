@@ -6,14 +6,54 @@ const W = require('../public/order-wizard.js');
 
 const RUB = { min_from: 3000, rate: 1 / 2.65 };
 const USDT = { min_from: 30, rate: 33.2 };
+const YUAN = { min_from: 3000, rate: 1 / 13.5 };
+const PAUSED = { min_from: 3000, rate: null, paused: true };
 const dirFor = a => (a.give === 'RUB' ? RUB : USDT);
-const rubles = { give: 'RUB', amount: '50000', payout: 'transfer', details: 'Kasikorn 123' };
-const wallet = { give: 'USDT', source: 'wallet', address: 'TQ1abc', network: 'TRC20', amount: '1000', payout: 'atm' };
-const exchange = { give: 'USDT', source: 'exchange', exchange: 'Bybit', amount: '1000', payout: 'delivery', details: 'Паттайя', comment: 'меняю TON' };
+const rubles = { give: 'RUB', get: 'THB', amount: '50000', payout: 'transfer', details: 'Kasikorn 123' };
+const wallet = { give: 'USDT', get: 'THB', source: 'wallet', address: 'TQ1abc', network: 'TRC20', amount: '1000', payout: 'atm' };
+const yuan = { give: 'RUB', get: 'CNY', amount: '50000', payout: 'alipay', details: '138 0000 0000' };
+const buyUsdt = { give: 'RUB', get: 'USDT', amount: '50000', source: 'wallet', address: 'TQ1abc', network: 'TRC20' };
+const exchange = { give: 'USDT', get: 'THB', source: 'exchange', exchange: 'Bybit', amount: '1000', payout: 'delivery', details: 'Паттайя', comment: 'меняю TON' };
 
 test('про кошелёк и биржу спрашиваем только за крипту', () => {
-  assert.deepEqual(W.steps({ give: 'RUB' }), ['give', 'amount', 'payout', 'comment', 'review']);
-  assert.deepEqual(W.steps({ give: 'USDT' }), ['give', 'source', 'amount', 'payout', 'comment', 'review']);
+  assert.deepEqual(W.steps(rubles), ['give', 'get', 'amount', 'payout', 'comment', 'review']);
+  assert.deepEqual(W.steps(wallet), ['give', 'get', 'source', 'amount', 'payout', 'comment', 'review']);
+  // Покупает USDT — кошелёк нужен, чтобы знать, куда их прислать
+  assert.deepEqual(W.steps(buyUsdt), ['give', 'get', 'amount', 'source', 'comment', 'review']);
+});
+
+test('что получить: баты, юани или USDT за рубли, баты или юани за USDT', () => {
+  assert.deepEqual(W.PAIRS, { RUB: ['THB', 'CNY', 'USDT'], USDT: ['THB', 'CNY'] });
+  assert.match(W.problem('get', { give: 'RUB' }, null), /что хотите получить/);
+  assert.match(W.problem('get', { give: 'USDT', get: 'USDT' }, null), /что хотите получить/);
+  assert.equal(W.problem('get', yuan, YUAN), '');
+});
+
+test('нет наших продавцов юаня — юань не продаём', () => {
+  assert.match(W.problem('get', yuan, PAUSED), /Технические работы/);
+  // Повтор старой заявки на юани останавливается на выборе, а не уходит оператору
+  assert.equal(W.firstOpen(yuan, () => PAUSED), 'get');
+  assert.equal(W.firstOpen(yuan, () => YUAN), 'review');
+});
+
+test('юани и USDT в сообщении: сумма в своей валюте и куда прислать', () => {
+  const clean = t => t.replace(/\u00a0/g, ' ');
+  assert.match(clean(W.message(yuan, YUAN, '')), /Отдаю: Рубли\nПолучаю: Юани\nСумма: 50 000 ₽ ≈ 3 703 ¥\nКуда: Alipay: 138 0000 0000\n/);
+  assert.match(W.message({ ...yuan, payout: 'alipay_qr' }, YUAN, ''), /Куда: Alipay, QR-код пришлю в чате\n/);
+  assert.match(clean(W.message(buyUsdt, { rate: 1 / 89.31 }, '')), /Сумма: 50 000 ₽ ≈ 559,84 ₮\nКуда: кошелёк TQ1abc, сеть TRC20\n/);
+  const onExchange = { ...buyUsdt, source: 'exchange', exchange: 'Bybit', details: 'UID 77' };
+  assert.match(W.message(onExchange, null, ''), /Куда: биржа Bybit, UID 77\n/);
+});
+
+test('сменили, что получить, — прежние реквизиты не остаются', () => {
+  const toBaht = W.changeGet(buyUsdt, 'THB');
+  assert.deepEqual([toBaht.address, toBaht.source, toBaht.amount], [undefined, undefined, '50000']);
+  assert.equal(W.changeGet(yuan, 'THB').details, undefined);
+  // Отдают USDT: кошелёк, откуда шлют, от смены получаемого не меняется
+  assert.equal(W.changeGet(wallet, 'CNY').address, 'TQ1abc');
+  // USDT на USDT не меняем, а чужой кошелёк в новую заявку не попадает
+  const swapped = W.changeGive(buyUsdt, 'USDT');
+  assert.deepEqual([swapped.get, swapped.address], [undefined, undefined]);
 });
 
 test('с биржи нужно название, с кошелька — адрес и сеть', () => {
@@ -42,12 +82,12 @@ test('сообщение оператору собирается из ответ
   const text = W.message(rubles, RUB, '1 ฿ = 2,65 ₽').replace(/\u00a0/g, ' ');
   assert.equal(text, [
     'Здравствуйте! Заявка с сайта:', '',
-    'Меняю: Рубли → баты', 'Сумма: 50 000 ₽ ≈ 18 867 ฿', 'Получу: перевод: Kasikorn 123',
+    'Отдаю: Рубли', 'Получаю: Баты', 'Сумма: 50 000 ₽ ≈ 18 867 ฿', 'Куда: перевод: Kasikorn 123',
     'Курс на сайте: 1 ฿ = 2,65 ₽', '',
     'Рубли отправлю со своего счёта. О верификации знаю.',
   ].join('\n'));
-  assert.match(W.message(wallet, USDT, ''), /Крипта: кошелёк TQ1abc, сеть TRC20\n[^]*Получу: банкомат$/);
-  assert.match(W.message(exchange, USDT, ''), /Крипта: биржа Bybit\n[^]*Получу: доставка: Паттайя\nКомментарий: меняю TON$/);
+  assert.match(W.message(wallet, USDT, ''), /Крипта: кошелёк TQ1abc, сеть TRC20\n[^]*Куда: банкомат$/);
+  assert.match(W.message(exchange, USDT, ''), /Крипта: биржа Bybit\n[^]*Куда: доставка: Паттайя\nКомментарий: меняю TON$/);
   assert.doesNotMatch(W.message(wallet, USDT, ''), /Рубли|верификации/);
 });
 
@@ -64,12 +104,15 @@ test('ссылка открывает чат оператора с готовы�
 test('повторить можно только полную заявку, чужое и битое отбрасываем', () => {
   assert.deepEqual(W.restore(JSON.stringify(exchange)), exchange);
   assert.deepEqual(W.restore(JSON.stringify({ ...rubles, extra: '<b>', token: 'x' })), rubles, 'лишние поля не переживают');
+  // Заявка, сохранённая до вопроса «что получить», была на баты
+  const { get, ...old } = rubles;
+  assert.deepEqual(W.restore(JSON.stringify(old)), rubles);
   for (const raw of [null, '', '{', '[]', '{"give":"BTC"}', JSON.stringify({ give: 'USDT', amount: '5' })]) assert.equal(W.restore(raw), null);
 });
 
 test('сменили валюту — недостающее спросят заново', () => {
   assert.equal(W.firstOpen({ ...rubles, give: 'USDT' }, dirFor), 'source');
-  assert.equal(W.firstOpen({ give: 'RUB', payout: 'atm' }, dirFor), 'amount');
+  assert.equal(W.firstOpen({ give: 'RUB', get: 'THB', payout: 'atm' }, dirFor), 'amount');
 });
 
 test('в рублёвой заявке про криптовалюту не спрашиваем', () => {

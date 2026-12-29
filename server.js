@@ -553,6 +553,9 @@ app.get('/api/public', (req, res) => {
       rate: rate != null ? Number(rate.toFixed(8)) : null,
       // Направление без цены не «сломано», а считается по запросу
       on_request: source === 'on_request',
+      // Юань берём только у двух своих продавцов на HTX. Нет их — нет и цены, и мы
+      // его не продаём, а не «называем курс в чате».
+      paused: rate == null && d.to_cur === 'CNY',
       // Когда оператор подтвердил именно этот курс
       rate_at: at || null,
       channel_rates: byChannel
@@ -678,7 +681,9 @@ app.post('/api/orders', requireAuth, limitOrders, (req, res) => {
   const { rate, source } = directionRate(dir, channel || undefined);
   if (rate == null) {
     return res.status(503).json({
-      error: source === 'on_request'
+      error: dir.to_cur === 'CNY'
+        ? 'Технические работы: юань временно не продаём'
+        : source === 'on_request'
         ? 'По этому направлению курс называем в чате — напишите нам, посчитаем вручную'
         : 'Курс временно недоступен, попробуйте позже',
     });

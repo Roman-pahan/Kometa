@@ -34,7 +34,7 @@
     </section>
 
     <section class="section" id="order">
-      <h2>Заявка на баты</h2>
+      <h2>Заявка на обмен</h2>
       <!-- Вопросы по одному рисует order-wizard.js -->
       <div class="card wizard" id="wizard"></div>
     </section>
@@ -74,10 +74,10 @@
     <section class="section">
       <h2>Как это работает</h2>
       <div class="steps">
-        <div class="step"><div class="num">1</div><b>Ответьте на вопросы</b><p class="muted small">Что меняете, сколько и как получить деньги. Регистрация не нужна.</p></div>
+        <div class="step"><div class="num">1</div><b>Ответьте на вопросы</b><p class="muted small">Что отдаёте, что хотите получить и сколько. Регистрация не нужна.</p></div>
         <div class="step"><div class="num">2</div><b>Отправьте заявку в Telegram</b><p class="muted small">Текст уже готов — останется нажать «Отправить» в чате с оператором.</p></div>
         <div class="step"><div class="num">3</div><b>Оператор подтвердит</b><p class="muted small">Назовёт точный курс и реквизиты. Для оплаты рублями нужна верификация.</p></div>
-        <div class="step"><div class="num">4</div><b>Получите деньги</b><p class="muted small">Через банкомат, доставкой или переводом.</p></div>
+        <div class="step"><div class="num">4</div><b>Получите деньги</b><p class="muted small">Баты — через банкомат, доставкой или переводом, юани — на Alipay, USDT — на кошелёк или биржу.</p></div>
       </div>
     </section>
   </main>
@@ -147,8 +147,10 @@
       const limits = document.getElementById('limitsLine');
       const button = document.getElementById('createOrderBtn');
       if (!dir) { out.textContent = '0'; return; }
-      // Вопросы заявки — про баты. Остальные направления сразу ведут в чат.
+      // Направления, которых в вопросах заявки нет, сразу ведут в чат
       const byWizard = isWizardDir(dir);
+      // Чего сейчас не продаём, то и заявкой не зовём покупать
+      button.style.display = OrderWizard.paused(dir) ? 'none' : '';
       button.textContent = byWizard ? 'Оставить заявку' : '✈️ Написать в Telegram';
       button.href = byWizard ? '#order' : OrderWizard.telegramLink(PUB.telegram, directText(dir, amount));
       button.target = byWizard ? '' : '_blank';
@@ -157,7 +159,7 @@
       limits.textContent = dir.min_from ? `Мин: ${fmtAmount(dir.min_from)} ${cur(dir.from_cur)}` : '';
       if (dir.rate == null) {
         out.textContent = '—';
-        rateLine.textContent = dir.on_request
+        rateLine.textContent = OrderWizard.paused(dir) ? OrderWizard.PAUSED_TEXT : dir.on_request
           ? 'Курс по этому направлению называем в чате — напишите нам'
           : 'Курс временно недоступен';
         return;
@@ -166,7 +168,7 @@
       rateLine.textContent = 'Курс: ' + rateText(dir);
     }
 
-    const isWizardDir = dir => dir.to_cur === 'THB' && !!OrderWizard.GIVE[dir.from_cur];
+    const isWizardDir = dir => (OrderWizard.PAIRS[dir.from_cur] || []).includes(dir.to_cur);
 
     // Сообщение оператору по направлению, которого нет в вопросах заявки
     function directText(dir, amount) {
@@ -183,7 +185,7 @@
         <div class="rate-card" data-id="${d.id}">
           <div class="pair">${esc(d.label)}</div>
           <div class="value">${esc(rateText(d))}</div>
-          <div class="note">${esc(d.payment_note)}</div>
+          <div class="note">${esc(OrderWizard.paused(d) ? 'Юань временно не продаём' : d.payment_note)}</div>
         </div>
       `).join('');
       grid.querySelectorAll('.rate-card').forEach(card => {
@@ -219,7 +221,7 @@
       const wizard = initOrderWizard(document.getElementById('wizard'), {
         directions: PUB.directions, telegram: PUB.telegram, rublesNotice,
       });
-      // Обе пары на баты выключены в админке — спрашивать не о чем
+      // Все пары заявки выключены в админке — спрашивать не о чем
       if (!PUB.directions.some(isWizardDir)) document.getElementById('order').style.display = 'none';
 
       const toOrder = () => document.getElementById('order').scrollIntoView({ behavior: 'smooth' });
@@ -234,7 +236,7 @@
         if (isWizardDir(dir)) {
           e.preventDefault();
           toOrder();
-          wizard.start(dir.from_cur, document.getElementById('amountFrom').value);
+          wizard.start(dir.from_cur, dir.to_cur, document.getElementById('amountFrom').value);
         } else if (dir.from_cur === 'RUB' && !e.currentTarget.dataset.told) {
           // Рубли и здесь требуют верификации: сначала окно, вторым нажатием — чат
           e.preventDefault();
