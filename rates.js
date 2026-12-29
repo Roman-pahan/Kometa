@@ -137,6 +137,73 @@ function mergeChannelRates(fresh, receivedAt) {
   return merged;
 }
 
+// ---------- Маржа из админки ----------
+//
+// Цены считает бот, и маржа живёт у него. Админка только просит её поменять:
+// бот забирает просьбу, пересчитывает цены и присылает новый набор. Так в
+// Telegram и на сайте всегда одна и та же цифра.
+//
+// Ключ — имя маржи у бота. Одна маржа может стоять в двух направлениях сразу.
+const MARGINS = [
+  { key: 'margin_qr2', current: m => m.qr2, pairs: ['RUB_THB'] },
+  { key: 'margin_rub_sale', current: m => m.rub_sale, pairs: ['THB_RUB'] },
+  { key: 'margin_usdt_qr', current: m => m.usdt_qr, pairs: ['RUB_USDT'] },
+  { key: 'margin_usdt_buy', current: m => m.usdt_buy, pairs: ['USDT_RUB'] },
+  { key: 'margin_thb_usdt', current: m => m.thb_usdt, pairs: ['USDT_THB', 'THB_USDT'] },
+  { key: 'margin_cny_usdt', current: m => m.cny_sale, pairs: ['USDT_CNY'] },
+  { key: 'margin_cny_fiat', current: m => m.cny_fiat, pairs: ['RUB_CNY', 'THB_CNY'] },
+  { key: 'margin_keys', current: () => keysPrice?.margin_percent, pairs: ['KEY_USDT', 'KEY_RUB'] },
+];
+// Больше половины цены маржой не бывает: такое число — опечатка
+const MARGIN_MAX = 50;
+
+function marginRequests() {
+  try { return JSON.parse(getSetting('margin_requests') || '{}') || {}; } catch (_) { return {}; }
+}
+
+function currentMargin(margin) {
+  const value = marketMargins ? margin.current(marketMargins) : null;
+  return value != null && Number.isFinite(Number(value)) ? Number(value) : null;
+}
+
+// Маржи для админки: что стоит сейчас и что ещё ждёт бота
+function marginsInfo() {
+  const asked = marginRequests();
+  return MARGINS.map(margin => ({
+    key: margin.key,
+    pairs: margin.pairs,
+    value: currentMargin(margin),
+    requested: asked[margin.key]?.value ?? null,
+    requested_at: asked[margin.key]?.at ?? null,
+  }));
+}
+
+function requestMargins(changes) {
+  const asked = marginRequests();
+  const entries = Object.entries(changes || {});
+  if (!entries.length) throw new Error('Нечего сохранять');
+  for (const [key, raw] of entries) {
+    const margin = MARGINS.find(m => m.key === key);
+    if (!margin) throw new Error('Такой маржи нет');
+    const value = raw === '' || raw === null ? NaN : Number(raw);
+    if (!Number.isFinite(value) || value < 0 || value > MARGIN_MAX) throw new Error(`Маржа — число от 0 до ${MARGIN_MAX}`);
+    // Вернули то, что и так стоит, — просить не о чем
+    if (value === currentMargin(margin)) delete asked[key];
+    else asked[key] = { value, at: new Date().toISOString() };
+  }
+  setSetting('margin_requests', JSON.stringify(asked));
+}
+
+// Бот прислал набор уже с новой маржой — просьба выполнена
+function settleMarginRequests() {
+  const asked = marginRequests();
+  const waiting = Object.fromEntries(Object.entries(asked).filter(([key, request]) => {
+    const margin = MARGINS.find(m => m.key === key);
+    return margin && currentMargin(margin) !== request.value;
+  }));
+  if (Object.keys(waiting).length !== Object.keys(asked).length) setSetting('margin_requests', JSON.stringify(waiting));
+}
+
 function applyPushedBoard() {
   const board = pushedBoard();
   if (!board) return false;
@@ -158,6 +225,7 @@ function applyPushedBoard() {
   }
   marketMargins = board.margins || null;
   keysPrice = board.keys || null;
+  settleMarginRequests();
   marketInfo = {
     used: true,
     source: 'bot',
@@ -258,10 +326,12 @@ function directionMargin(dir) {
   const num = value => (value != null && Number.isFinite(Number(value)) ? Number(value) : null);
   const pair = `${dir.from_cur}_${dir.to_cur}`;
 
-  // Юань: своя маржа на всех трёх путях, рублёвый и батовый берутся по себестоимости
-  if (dir.to_cur === 'CNY') return { all: num(m.cny_sale) };
-  // Продажа рублей клиенту
-  if (dir.to_cur === 'RUB') return { all: num(m.rub_sale) };
+  // Ключи: их маржа приходит вместе с ценой
+  if (dir.from_cur === 'KEY') return { all: num(keysPrice?.margin_percent) };
+  // Юань: за USDT маржа одна, за рубли и баты — другая
+  if (dir.to_cur === 'CNY') return { all: num(dir.from_cur === 'USDT' ? m.cny_sale : m.cny_fiat) };
+  // Рубли клиенту: за USDT и за баты маржа разная
+  if (dir.to_cur === 'RUB') return { all: num(dir.from_cur === 'USDT' ? m.usdt_buy : m.rub_sale) };
   // Бат и тезер между собой
   if ((dir.from_cur === 'THB' && dir.to_cur === 'USDT') || pair === 'USDT_THB') return { all: num(m.thb_usdt) };
   // Рубли клиента: у каждого способа отправки своя наценка
@@ -356,4 +426,4 @@ function ratesInfo() {
   return { updatedAt: at, hasRates: !!(clientRates || baseRates), market: marketInfo };
 }
 
-module.exports = { refreshRates, startAutoRefresh, directionRate, directionChannels, directionMargin, crossRate, ratesInfo, keysInfo, applyPushedBoard, channelVisible };
+module.exports = { refreshRates, startAutoRefresh, directionRate, directionChannels, directionMargin, crossRate, ratesInfo, keysInfo, applyPushedBoard, channelVisible, marginsInfo, marginRequests, requestMargins };

@@ -453,6 +453,8 @@ footer.site { border-top: 1px solid var(--border); margin-top: 60px; padding: 26
 .choice span { font-size: 13px; color: var(--muted); }
 .choice:hover, .choice:focus-visible { border-color: var(--accent); outline: none; }
 .choice.active { border-color: var(--accent); background: rgba(46, 123, 255, .12); }
+/* То, что сейчас не продаём, видно, но выбрать нельзя */
+.choice:disabled { opacity: .55; cursor: not-allowed; border-color: var(--border); }
 
 /* Прошлая заявка, которую можно повторить */
 .repeat {
@@ -479,3 +481,8 @@ button.link:hover { text-decoration: underline; }
   .review > div { flex-wrap: wrap; gap: 2px 12px; }
   .review dt { flex: 1 1 100%; }
 }
+
+/* Маржа правится прямо в строке таблицы */
+.margin-input { width: 90px; }
+.margins td { white-space: nowrap; }
+@media (max-width: 480px) { .margins th, .margins td { padding: 8px 6px; } .margin-input { width: 72px; } }

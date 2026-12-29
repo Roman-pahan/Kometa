@@ -380,7 +380,8 @@ test('в карточке направления видна маржа, кото
     headers: { 'X-Agent-Token': AGENT_TOKEN },
     body: JSON.stringify({
       ...BOARD,
-      margins: { qr1: null, qr2: 2.5, usdt_qr: 2, tbank: null, global: 1.8, rub_sale: 2.2, cny_sale: 4, thb_usdt: 1.5 },
+      margins: { qr1: null, qr2: 2.5, usdt_qr: 2, tbank: null, global: 1.8, rub_sale: 2.2, usdt_buy: 1.7, cny_sale: 3, cny_fiat: 4, thb_usdt: 1.5 },
+      keys: { youpin_cny: 10.9, buy_usdt: null, buy_rub: null, margin_percent: 3.5 },
     }),
   });
 
@@ -396,6 +397,61 @@ test('в карточке направления видна маржа, кото
   assert.deepEqual(find('THB', 'USDT').margin, { all: 1.5 });
   assert.deepEqual(find('THB', 'CNY').margin, { all: 4 });
   assert.deepEqual(find('RUB', 'CNY').margin, { all: 4 });
+  // Похожие направления со своей маржой: чужую цифру не показываем
+  assert.deepEqual(find('USDT', 'CNY').margin, { all: 3 });
+  assert.deepEqual(find('USDT', 'RUB').margin, { all: 1.7 });
+  assert.deepEqual(find('KEY', 'RUB').margin, { all: 3.5 });
+});
+
+test('маржа из админки ждёт бота и снимается, когда он её применил', async () => {
+  const push = margins => json('/api/agent/rates', {
+    method: 'POST', headers: { 'X-Agent-Token': AGENT_TOKEN }, body: JSON.stringify({ ...BOARD, margins }),
+  });
+  const ask = margins => asAdmin('/api/admin/margins', { method: 'PATCH', body: JSON.stringify({ margins }) });
+  const forBot = async () => (await json('/api/agent/margins', { headers: { 'X-Agent-Token': AGENT_TOKEN } })).data.margins;
+  const row = async key => (await asAdmin('/api/admin/directions')).data.margins.find(m => m.key === key);
+
+  await push({ rub_sale: 4, usdt_qr: 4 });
+  assert.deepEqual(await forBot(), {});
+  assert.equal((await ask({ margin_rub_sale: '5.5' })).status, 200);
+  // Пока бот не ответил, старая маржа не выдаётся за новую
+  assert.deepEqual(await forBot(), { margin_rub_sale: 5.5 });
+  let shown = await row('margin_rub_sale');
+  assert.deepEqual([shown.value, shown.requested], [4, 5.5]);
+  // Почасовой набор со старой маржой просьбу не отменяет
+  await push({ rub_sale: 4, usdt_qr: 4 });
+  assert.deepEqual(await forBot(), { margin_rub_sale: 5.5 });
+  await push({ rub_sale: 5.5, usdt_qr: 4 });
+  shown = await row('margin_rub_sale');
+  assert.deepEqual([shown.value, shown.requested], [5.5, null]);
+  assert.deepEqual(await forBot(), {});
+
+  // Передумали до ответа бота — просить больше не о чем
+  await ask({ margin_usdt_qr: 6 });
+  await ask({ margin_usdt_qr: 4 });
+  assert.deepEqual(await forBot(), {});
+  // Опечатки и чужие поля не проходят
+  for (const bad of [{ margin_usdt_qr: 400 }, { margin_usdt_qr: -1 }, { margin_usdt_qr: '' }, { margin_usdt_qr: 'пять' }, { bitkub_rate: 5 }, {}]) {
+    assert.equal((await ask(bad)).status, 400, JSON.stringify(bad));
+  }
+  // Менять маржу может только администратор, читать просьбы — только бот
+  assert.equal((await json('/api/admin/margins', { method: 'PATCH', body: JSON.stringify({ margins: { margin_usdt_qr: 5 } }) })).status, 403);
+  assert.equal((await json('/api/agent/margins')).status, 401);
+  assert.deepEqual(await forBot(), {});
+});
+
+test('страница админки не зовёт функций, которых нет', () => {
+  // Однажды общая функция уехала в другой файл, и вкладка с курсами молча опустела
+  const read = file => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
+  const page = [...read('admin.html').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n');
+  // Из подключённых файлов видно только то, что объявлено на верхнем уровне
+  const shared = ['common.js', 'chat-crypto.js', 'stats-ui.js'].map(read).join('\n')
+    .split('\n').filter(line => /^(async function|function|const|let|class) /.test(line)).join('\n');
+  const browser = ['alert', 'getSelection', 'confirm', 'prompt', 'if', 'for', 'while', 'switch', 'catch', 'return', 'async', 'await', 'typeof', 'var'];
+  const called = new Set([...page.matchAll(/(?<![\w.$'"-])([a-zA-Z_$][\w$]*)\(/g)].map(m => m[1]));
+  const missing = [...called].filter(name => !browser.includes(name) && !(name in globalThis) &&
+    !new RegExp('(function|const|let|class)\\s+' + name + '\\b').test(page + '\n' + shared));
+  assert.deepEqual(missing, []);
 });
 
 test('своя маржа считает цену от себестоимости', async () => {

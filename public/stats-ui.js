@@ -113,8 +113,6 @@ function initStats(container, { manage = false } = {}) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   };
   const period = () => ({ from: $('.statsFrom').value, to: $('.statsTo').value });
-  const tile = (label, value) =>
-    `<div class="stat-tile"><div class="stat-value">${esc(String(value))}</div><div class="stat-label">${esc(label)}</div></div>`;
 
   async function load() {
     const { from, to } = period();

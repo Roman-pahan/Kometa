@@ -4,7 +4,7 @@ const os = require('os');
 const crypto = require('crypto');
 const express = require('express');
 const { db, getSetting, setSetting, restoreDefaultDirections } = require('./db');
-const { refreshRates, startAutoRefresh, directionRate, directionChannels, directionMargin, ratesInfo, keysInfo, applyPushedBoard, channelVisible } = require('./rates');
+const { refreshRates, startAutoRefresh, directionRate, directionChannels, directionMargin, ratesInfo, keysInfo, applyPushedBoard, channelVisible, marginsInfo, marginRequests, requestMargins } = require('./rates');
 const { sendMail, isConfigured: mailConfigured, diagnose: mailDiagnose } = require('./mailer');
 const { encryptBuffer, decryptBuffer, sealData, verifySeal, hashBuffer } = require('./secure-store');
 const { notifyAdmin, notifyAdminSafe, detectChatId, isConfigured: tgConfigured } = require('./notifier');
@@ -1278,7 +1278,16 @@ app.get('/api/admin/directions', requireAdmin, (req, res) => {
     rates: ratesInfo(),
     // Закупочная цена ключей: её считает бот, сайт только показывает
     keys: keysInfo(),
+    // Маржа по направлениям: что стоит у бота и что его ещё ждёт
+    margins: marginsInfo(),
   });
+});
+
+app.patch('/api/admin/margins', requireAdmin, (req, res) => {
+  try {
+    requestMargins(req.body?.margins);
+    res.json({ ok: true, margins: marginsInfo() });
+  } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
 function directionFields(body) {
@@ -1535,7 +1544,7 @@ app.post('/api/admin/backup/confirm', limitTokenAuth, requireBackupToken, (req, 
 // Курсы, присланные ботом. Оператор проверяет курс в Telegram, бот отправляет
 // сюда весь набор, и сайт считает по нему до следующей проверки. Так связка
 // работает, даже когда бот запущен не на сервере, а у оператора.
-app.post('/api/agent/rates', limitTokenAuth, (req, res) => {
+function requireAgentToken(req, res, next) {
   const expected = (getSetting('agent_token') || '').trim();
   if (!expected) return res.status(503).json({ error: 'Токен агента не задан в админке' });
   const supplied = String(req.headers['x-agent-token'] || '').trim();
@@ -1543,12 +1552,23 @@ app.post('/api/agent/rates', limitTokenAuth, (req, res) => {
   const ok = supplied.length === expected.length &&
     crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected));
   if (!ok) return res.status(401).json({ error: 'Неверный токен' });
+  next();
+}
 
+app.post('/api/agent/rates', limitTokenAuth, requireAgentToken, (req, res) => {
   const board = req.body || {};
   if (!board.usdt_thb && !board.rub_usdt) return res.status(400).json({ error: 'Пустой набор курсов' });
   setSetting('agent_board', JSON.stringify({ ...board, received_at: new Date().toISOString() }));
   applyPushedBoard();
   res.json({ ok: true });
+});
+
+// Маржа, которую поменяли в админке и которую бот ещё не применил. Бот
+// спрашивает каждые полминуты, поэтому счётчик свой: общий с отправкой курсов
+// заканчивался бы раньше времени, и сайт перестал бы принимать цены.
+const limitAgentPoll = rateLimit({ name: 'agent-poll', limit: 90, windowMs: 15 * MINUTE });
+app.get('/api/agent/margins', limitAgentPoll, requireAgentToken, (req, res) => {
+  res.json({ margins: Object.fromEntries(Object.entries(marginRequests()).map(([key, r]) => [key, r.value])) });
 });
 
 app.post('/api/admin/telegram/detect', requireAdmin, async (req, res) => {

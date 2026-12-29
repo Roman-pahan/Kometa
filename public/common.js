@@ -114,6 +114,10 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// Плитка с цифрой: общая для статистики и карточки ключей
+const tile = (label, value) =>
+  `<div class="stat-tile"><div class="stat-value">${esc(String(value))}</div><div class="stat-label">${esc(label)}</div></div>`;
+
 // Подстановка названия сайта в логотип и заголовок вкладки
 async function applySiteName() {
   try {

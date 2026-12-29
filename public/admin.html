@@ -91,6 +91,17 @@
           <button class="btn small" id="refreshRatesBtn2">🔄 Обновить базовые курсы</button>
         </div>
 
+        <!-- Все маржи одним списком, чтобы не искать их по карточкам -->
+        <div class="card" style="margin-bottom:16px">
+          <h2 style="font-size:18px">Маржа</h2>
+          <div class="table-wrap mt"><table class="margins">
+            <thead><tr><th>Направление</th><th>Маржа, %</th><th>Цена клиенту</th></tr></thead>
+            <tbody id="marginsBody"></tbody>
+          </table></div>
+          <div class="msg" id="marginsMsg"></div>
+          <button class="btn primary mt" id="saveMarginsBtn">💾 Сохранить маржу</button>
+        </div>
+
         <div class="card" id="keysCard" style="display:none;margin-bottom:16px">
           <div class="flex"><h2 style="font-size:18px">Ключи TF2</h2>
             <span class="grow"></span>
@@ -698,8 +709,60 @@
       return parts.length ? parts.join(' · ') : '—';
     }
 
+    const modeOf = d => d.price_mode || (d.manual_rate != null && d.manual_rate > 0 ? 'manual' : 'bot');
+    // Юань без цены — это не «по запросу»: наших продавцов нет, и мы его не продаём
+    const priceOf = d => (d.current_rate != null ? rateText({ ...d, rate: d.current_rate })
+      : d.to_cur === 'CNY' ? 'нет продавцов' : 'нет цены');
+
+    // Таблица «Маржа». Цену считает бот, поэтому новая маржа сначала ждёт его.
+    // У направления со своей ценой в карточке маржа бота ни на что не влияет.
+    function renderMargins(margins, directions) {
+      document.getElementById('marginsBody').innerHTML = margins.map(m => {
+        const dirs = directions.filter(d => d.enabled && m.pairs.includes(`${d.from_cur}_${d.to_cur}`));
+        if (!dirs.length) return '';
+        const own = d => (modeOf(d) === 'bot' ? '' : ' <span class="muted small">цена задана в карточке</span>');
+        const shown = m.requested ?? m.value;
+        return `<tr>
+          <td>${dirs.map(d => esc(d.label)).join('<br>')}</td>
+          <td><input class="margin-input" type="number" step="any" min="0" max="50" data-margin="${m.key}"
+            data-saved="${shown ?? ''}" value="${shown ?? ''}" aria-label="Маржа, %: ${esc(dirs.map(d => d.label).join(', '))}">
+            ${m.requested != null ? `<div class="muted small">ждёт бота${m.value != null ? `,<br>сейчас ${fmtAmount(m.value)}%` : ''}</div>` : ''}</td>
+          <td>${dirs.map(d => esc(priceOf(d)) + own(d)).join('<br>')}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    // Бот забирает новую маржу раз в полминуты и присылает пересчитанные цены
+    let marginTimer = null;
+    function waitForBot(until = Date.now() + 3 * 60000) {
+      clearTimeout(marginTimer);
+      marginTimer = setTimeout(async () => {
+        const msg = document.getElementById('marginsMsg');
+        const data = await api('/api/admin/directions').catch(() => null);
+        if (data && !data.margins.some(m => m.requested != null)) {
+          await loadDirections();
+          return showMsg(msg, 'Готово: бот пересчитал цены, они уже на сайте', 'ok');
+        }
+        if (Date.now() < until) return waitForBot(until);
+        showMsg(msg, 'Бот не отвечает уже три минуты. Маржа сохранена и применится, когда он заработает.');
+      }, 5000);
+    }
+
+    document.getElementById('saveMarginsBtn').onclick = async () => {
+      const msg = document.getElementById('marginsMsg');
+      hideMsg(msg);
+      const changed = [...document.querySelectorAll('.margin-input')].filter(i => i.value !== i.dataset.saved);
+      if (!changed.length) return showMsg(msg, 'Вы ничего не изменили');
+      try {
+        await api('/api/admin/margins', 'PATCH', { margins: Object.fromEntries(changed.map(i => [i.dataset.margin, i.value])) });
+        await loadDirections();
+        showMsg(msg, 'Сохранено. Бот пересчитает цены в течение минуты.', 'ok');
+        waitForBot();
+      } catch (e) { showMsg(msg, e.message); }
+    };
+
     async function loadDirections() {
-      const { directions, rates, keys } = await api('/api/admin/directions');
+      const { directions, rates, keys, margins } = await api('/api/admin/directions');
       // Цены идут из бота: показываем, когда оператор проверял курс в последний раз
       const fromBot = rates.market && rates.market.source === 'bot';
       document.getElementById('dirRatesInfo').textContent = !rates.updatedAt
@@ -721,10 +784,13 @@
         keysCard.style.display = 'none';
       }
 
+      renderMargins(margins, directions);
+
       document.getElementById('dirsGrid').innerHTML = directions.map(d => {
         // Режим приходит с сервера. Старые направления его не имеют, поэтому
         // наличие ручного курса по-прежнему означает ручной режим.
-        const mode = d.price_mode || (d.manual_rate != null && d.manual_rate > 0 ? 'manual' : 'bot');
+        const mode = modeOf(d);
+        const noPrice = d.to_cur === 'CNY' ? 'технические работы' : 'курс по запросу';
         const finalRate = d.current_rate != null ? fmtRate(d.current_rate) : '—';
         const baseRate = d.base_rate != null ? fmtRate(d.base_rate) : '—';
         return `
@@ -747,7 +813,7 @@
             ? 'Курс подтверждён ' + new Date(d.rate_at).toLocaleString('ru-RU')
             : (mode === 'manual' ? 'Курс задан вручную'
               : mode === 'margin' ? 'Курс считает сайт по вашей марже'
-              : 'Курса нет — на витрине «по запросу»')}</p>
+              : `Курса нет — на сайте стоит «${noPrice}»`)}</p>
 
           <div class="mode-row mt">
             <label class="mode ${mode === 'bot' ? 'active' : ''}">
@@ -766,8 +832,8 @@
 
           <div class="auto-block" style="display:${mode === 'bot' ? 'block' : 'none'}">
             <p class="muted small mt">${d.rate_source === 'bot'
-              ? 'Цену задаёт бот: маржа и каналы настраиваются в Telegram.'
-              : 'Бот ещё не присылал цену по этому направлению — на сайте стоит «курс по запросу».'}</p>
+              ? 'Цену считает бот. Маржа меняется в таблице выше или в Telegram.'
+              : `Цены от бота нет — на сайте стоит «${noPrice}».`}</p>
             <div class="field mt" style="margin:0">
               <span style="display:block;font-size:13.5px;color:var(--muted);margin-bottom:5px">Маржа, заложенная ботом</span>
               <div class="base-rate">${marginText(d.margin)}</div>
