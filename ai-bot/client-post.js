@@ -64,6 +64,26 @@ function caption(prices, { now = Date.now(), contact }) {
   ].join('\n');
 }
 
+/** Ответ постороннему в личке: к кому обращаться по обмену */
+function greeting(contact) {
+  const link = `https://t.me/${contact}`;
+  return {
+    text: [
+      `${emoji('5224607267797606837', '☄️')} <b>Kometa Exchange</b>`,
+      '',
+      'Здравствуйте! По вопросам обмена обращайтесь к нашему менеджеру:',
+      `${emoji('5868710160125398213', '🚀')} ${link}`,
+      '',
+      `${emoji('5215706742645599766', '💲')} Рубли, USDT и баты: подскажем курс и поможем с обменом.`,
+      '',
+      `${emoji('5451667298085541815', '🤩')} Деньги на нужной орбите.`,
+    ].join('\n'),
+    parse_mode: 'HTML',
+    link_preview_options: { is_disabled: true },
+    reply_markup: { inline_keyboard: [[{ text: '🚀 Написать менеджеру', url: link }]] },
+  };
+}
+
 /** Сам пост: видео без звука Telegram показывает как гифку, по кругу */
 function build(chatId, topic, text) {
   const form = new FormData();
@@ -77,4 +97,4 @@ function build(chatId, topic, text) {
 
 const isMain = (chat) => String(chat.username || '').toLowerCase() === GROUP.toLowerCase();
 
-module.exports = { caption, build, isMain, GROUP, TOPIC };
+module.exports = { caption, build, greeting, isMain, GROUP, TOPIC };

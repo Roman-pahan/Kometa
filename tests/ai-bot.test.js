@@ -198,8 +198,15 @@ test('чужой добавил бота первым — бот выходит,
     await bot.handleUpdate(message(dm(stranger), text, stranger));
   }
   assert.equal(sent.length, 1, 'на поток сообщений — один ответ в полминуты');
-  assert.match(sent[0].text, /@Kometa_ex/);
-  assert.doesNotMatch(sent[0].text, /₽|₮|%/);
+  assert.equal(sent[0].text.replace(/<[^>]+>/g, ''), `☄️ Kometa Exchange
+
+Здравствуйте! По вопросам обмена обращайтесь к нашему менеджеру:
+🚀 https://t.me/Kometa_ex
+
+💲 Рубли, USDT и баты: подскажем курс и поможем с обменом.
+
+🤩 Деньги на нужной орбите.`);
+  assert.equal(sent[0].reply_markup.inline_keyboard[0][0].url, 'https://t.me/Kometa_ex');
   assert.equal(store.recent(66, 10).length, 0, 'чужую переписку не храним');
   // Аккаунт оператора с сайта — свой, даже если он не админ группы
   await bot.handleUpdate(added(GROUP, { id: 12, username: 'kometa_EX' }));
@@ -236,7 +243,7 @@ test('в личке отвечаем команде; посторонний и �
   for (const id of [22, 23]) {
     await bot.handleUpdate(message(dm({ id }), 'какой курс', { id }));
     const { text } = sent.pop();
-    assert.match(text, /@Kometa_ex/);
+    assert.match(text, /t\.me\/Kometa_ex/);
     assert.doesNotMatch(text, /₽/);
   }
   assert.equal(net.asked.length, 0);

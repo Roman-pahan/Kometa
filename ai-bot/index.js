@@ -304,7 +304,7 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePr
     if (!id || Date.now() - (strangers.get(id) || 0) < STRANGER_PAUSE_MS) return;
     strangers.set(id, Date.now());
     const contact = siteContact();
-    await tg('sendMessage', { chat_id: msg.chat.id, text: 'Это рабочий бот команды Kometa Exchange.' + (contact ? ` По обмену напишите нам: @${contact}` : '') });
+    if (contact) await tg('sendMessage', { chat_id: msg.chat.id, ...clientPost.greeting(contact) });
   }
 
   async function onMessage(msg, now) {
