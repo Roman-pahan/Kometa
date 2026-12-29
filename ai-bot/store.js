@@ -40,6 +40,16 @@ function openStore(file) {
     END;
   `);
 
+  // Чат, добавленный раньше этого деления, командным не считаем: сетку включат заново
+  if (!db.prepare('PRAGMA table_info(chats)').all().some((c) => c.name === 'team')) {
+    db.exec(`
+      ALTER TABLE chats ADD COLUMN team INTEGER NOT NULL DEFAULT 0;   -- чат команды: здесь можно говорить о себестоимости
+      ALTER TABLE chats ADD COLUMN post INTEGER NOT NULL DEFAULT 0;   -- публиковать ли сюда ежедневный курс для клиентов
+      ALTER TABLE chats ADD COLUMN topic INTEGER;                     -- тема группы, в которую идёт этот курс
+      UPDATE chats SET morning = 0;
+    `);
+  }
+
   const row = (r) => ({ at: r.sent_at, author: r.author, text: r.text });
   const clamp = (n, def, max) => Math.min(Math.max(Math.trunc(Number(n)) || def, 1), max);
   const marks = (ids) => ids.map(() => '?').join(', ');
@@ -52,11 +62,13 @@ function openStore(file) {
 
     chats: () => db.prepare('SELECT * FROM chats ORDER BY rowid').all(),
     chat: (id) => db.prepare('SELECT * FROM chats WHERE id = ?').get(String(id)) || null,
-    addChat: ({ id, title, type, morning }) => {
-      db.prepare(`INSERT INTO chats (id, title, type, morning) VALUES (?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET title = excluded.title, type = excluded.type`).run(String(id), title || null, type, morning ? 1 : 0);
+    addChat: ({ id, title, type }) => {
+      db.prepare(`INSERT INTO chats (id, title, type) VALUES (?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET title = excluded.title, type = excluded.type`).run(String(id), title || null, type);
     },
     removeChat: (id) => { db.prepare('DELETE FROM chats WHERE id = ?').run(String(id)); },
+    setTeam: (id) => { db.prepare('UPDATE chats SET team = 1 WHERE id = ?').run(String(id)); },
+    setPost: (id, on, topic = null) => { db.prepare('UPDATE chats SET post = ?, topic = ? WHERE id = ?').run(on ? 1 : 0, topic, String(id)); },
     setMorning: (id, on) => { db.prepare('UPDATE chats SET morning = ? WHERE id = ?').run(on ? 1 : 0, String(id)); },
     /** Группу превратили в супергруппу — у неё новый номер, а память и настройки прежние */
     moveChat: db.transaction((from, to) => {

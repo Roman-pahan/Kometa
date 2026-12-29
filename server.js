@@ -1695,6 +1695,8 @@ aiBot.mount(app, {
   baseUrl,
   dbFile: process.env.AI_DB_FILE || path.join(__dirname, 'data', 'ai-bot.db'),
   siteContact: () => getSetting('telegram_username'),
+  sitePrices: () => db.prepare('SELECT * FROM directions WHERE enabled = 1').all()
+    .map(d => ({ from: d.from_cur, to: d.to_cur, ...directionRate(d) })),
 });
 
 app.listen(PORT, () => console.log(`[server] http://localhost:${PORT}`));

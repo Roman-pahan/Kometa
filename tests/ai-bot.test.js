@@ -29,10 +29,15 @@ const cbrOn = (day) => Object.entries(CBR).filter(([d]) => d <= day).at(-1);
 
 let store, dbFile, net, realFetch;
 
+const sitePrices = (time) => [
+  ['USDT', 'RUB', 86.02], ['RUB', 'USDT', 1 / 87.59], ['RUB', 'THB', 1 / 2.64], ['THB', 'RUB', 2.48], ['USDT', 'THB', 33.2],
+  ['THB', 'USDT', 1 / 34.8], ['RUB', 'CNY', null], ['KEY', 'USDT', 1.63], ['KEY', 'RUB', 136.66],
+].map(([from, to, rate]) => ({ from, to, rate, at: time }));
+
 beforeEach(() => {
   dbFile = path.join(os.tmpdir(), `kometa-ai-${crypto.randomBytes(6).toString('hex')}.db`);
   store = openStore(dbFile);
-  net = { cbr: true, bitkub: { bid: 34.04, ask: 34.05 }, ai: [], asked: [], files: {} };
+  net = { cbr: true, bitkub: { bid: 34.04, ask: 34.05 }, ai: [], asked: [], files: {}, site: sitePrices('2026-12-29T01:30:00Z') };
   realFetch = global.fetch;
   global.fetch = async (url, options = {}) => {
     const json = (body, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => body });
@@ -77,20 +82,32 @@ const call = (name, args = {}) => ({ output: [{ type: 'function_call', name, cal
 /** Бот с подменённым Telegram: всё отправленное видно в sent */
 function makeBot({ roles = {}, fail = {} } = {}) {
   const sent = [];
+  const posts = [];
   const tg = async (method, body) => {
     if (method === 'getChatMember') return { status: roles[body.user_id] || 'left' };
     if (fail.send && method === 'sendMessage') throw new Error('Telegram sendMessage: сбой');
     if (method === 'sendMessage') sent.push(body);
+    if (method === 'sendAnimation') {
+      if (fail.post) throw new Error('Telegram sendAnimation: сбой');
+      posts.push(body);
+    }
     return {};
   };
-  const bot = aiBot.createBot({ store, rates: lib.createRates(store), tg, siteContact: () => 'Kometa_ex' });
+  const bot = aiBot.createBot({ store, rates: lib.createRates(store), tg, siteContact: () => 'Kometa_ex', sitePrices: () => net.site });
   bot.setMe(BOT);
-  return { bot, sent, fail };
+  return { bot, sent, posts, fail };
 }
 const added = (chat, from = OWNER, state = { status: 'administrator', can_post_messages: true }) => ({ my_chat_member: { chat, from, new_chat_member: state } });
 let nextId = 1;
 const message = (chat, text, from = OWNER, extra = {}) => ({ message: { message_id: nextId++, date: Math.floor(Date.now() / 1000), chat, from, text, ...extra } });
 const post = (text) => ({ channel_post: { message_id: nextId++, date: Math.floor(Date.now() / 1000), chat: CHANNEL, sender_chat: CHANNEL, text } });
+const MAIN = { id: -1003, title: 'Kometa Exchange', username: 'Kometa_Exchange', type: 'supergroup', is_forum: true };
+/** Владелец добавил бота и включил чат команды; сетка — только в первый */
+async function join(bot, chat) {
+  await bot.handleUpdate(added(chat));
+  store.setTeam(chat.id);
+  if (store.chats().length === 1) store.setMorning(chat.id, true);
+}
 const dm = (user) => ({ id: user.id, type: 'private' });
 
 // ---------- курсы ----------
@@ -168,9 +185,9 @@ test('общий вопрос — готовая сводка, частный �
 
 test('первый добавивший — владелец, его первый чат получает сетку, чужие чаты не подключаются', async () => {
   const { bot, sent } = makeBot();
-  await bot.handleUpdate(added(CHANNEL));
+  await join(bot, CHANNEL);
   await bot.handleUpdate(added({ id: -5, title: 'Чужой', type: 'group' }, { id: 66 }));
-  await bot.handleUpdate(added(GROUP));
+  await join(bot, GROUP);
   assert.deepEqual(store.chats().map((c) => [c.title, c.morning]), [['Реклама Kometa Exchange', 1], ['Рабочий чат', 0]]);
   await bot.handleUpdate(message({ id: -5, type: 'group' }, '/rates', { id: 66 }));
   assert.equal(sent.length, 0, 'в чужом чате бот молчит');
@@ -188,7 +205,7 @@ test('анонимный админ не становится владельце
 
 test('в личке отвечаем команде; посторонний и подписчик канала курсов не видят', async () => {
   const { bot, sent } = makeBot({ roles: { 21: 'administrator', 22: 'member' } });
-  await bot.handleUpdate(added(CHANNEL));
+  await join(bot, CHANNEL);
   await bot.handleUpdate(message(dm({ id: 21 }), 'какой курс', { id: 21 }));
   assert.match(sent.pop().text, /^Баты сейчас/);
   for (const id of [22, 23]) {
@@ -204,8 +221,8 @@ test('в личке отвечаем команде; посторонний и �
 
 test('сетка — в 9:00 по Таиланду, один раз, только в свой чат', async () => {
   const { bot, sent } = makeBot();
-  await bot.handleUpdate(added(CHANNEL));
-  await bot.handleUpdate(added(GROUP));
+  await join(bot, CHANNEL);
+  await join(bot, GROUP);
   await bot.morningPost(at('2026-12-29T01:59:00Z'));
   assert.equal(sent.length, 0, '8:59 — рано');
   await bot.morningPost(at('2026-12-29T02:00:00Z'));
@@ -219,7 +236,7 @@ test('сетка — в 9:00 по Таиланду, один раз, тольк�
 
 test('не вышло — повтор через пять минут, без свежих курсов не публикуем', async () => {
   const { bot, sent, fail } = makeBot({ fail: { send: true } });
-  await bot.handleUpdate(added(CHANNEL));
+  await join(bot, CHANNEL);
   await bot.morningPost(at('2026-12-29T02:00:00Z'));
   fail.send = false;
   net.bitkub = null;   // остался только ответ биржи пятиминутной давности и старше
@@ -234,10 +251,10 @@ test('не вышло — повтор через пять минут, без с
 
 test('/morning выключает и включает сетку; включённая днём придёт завтра', async () => {
   const { bot, sent } = makeBot();
-  await bot.handleUpdate(added(CHANNEL));
+  await join(bot, CHANNEL);
   await bot.handleUpdate(post('/morning off'));
   assert.equal(store.chat(CHANNEL.id).morning, 0);
-  await bot.handleUpdate(added(GROUP));
+  await join(bot, GROUP);
   await bot.handleUpdate(message(GROUP, '/morning@KometaTestBot on'));
   assert.equal(store.chat(GROUP.id).morning, 1);
   assert.match(sent.at(-1).text, /включена/);
@@ -245,11 +262,110 @@ test('/morning выключает и включает сетку; включён
   assert.equal(store.chat(GROUP.id).morning, 1, 'команда другому боту');
 });
 
+test('новый чат: бот молчит, ничего не запоминает и слушает только админа', async () => {
+  const { bot, sent, posts } = makeBot({ roles: { 21: 'administrator', 22: 'member' } });
+  await bot.handleUpdate(added(GROUP));
+  for (const text of ['/rates', '/chart', '/help', '@KometaTestBot какой курс', 'Комета, какая себестоимость?', '/morning', '/morning on']) {
+    await bot.handleUpdate(message(GROUP, text, { id: 22 }));
+  }
+  await bot.handleUpdate(message(GROUP, '/rates', { id: 21 }));
+  await bot.morningPost(at('2026-12-29T02:00:00Z'));
+  await bot.clientRates(at('2026-12-29T02:00:00Z'));
+  assert.equal(sent.length + posts.length + net.asked.length, 0);
+  assert.equal(store.recent(GROUP.id, 10).length, 0, 'переписку клиентов не храним');
+  // Участник такого чата и в личке курсов команды не получит
+  await bot.handleUpdate(message(dm({ id: 21 }), 'какой курс', { id: 21 }));
+  assert.doesNotMatch(sent.pop().text, /₽/);
+  await bot.handleUpdate(message(GROUP, '/morning on', { id: 21 }));
+  assert.deepEqual([store.chat(GROUP.id).team, store.chat(GROUP.id).morning], [1, 1]);
+  await bot.handleUpdate(message(GROUP, '/rates', { id: 22 }));
+  assert.match(sent.at(-1).text, /^Баты сейчас/);
+});
+
+// ---------- курс для клиентов ----------
+
+const CLIENT_POST = `☄️ Курс на 29.12
+
+USDT → рубли: 1 USDT = 86,02₽
+Рубли → USDT: 1 USDT = 87,59₽
+Рубли → баты: 1 ฿ = 2,64₽
+Баты → рубли: 1 ฿ = 2,48₽
+USDT → баты: 1 USDT = 33,2฿
+Баты → USDT: 1 USDT = 34,8฿
+Рубли → юани: 1 ¥ = курс по запросу
+USDT → юани: 1 ₮ = курс по запросу
+Баты → юани: 1 ¥ = курс по запросу
+
+💲 Баты выдаём через банкомат по QR-коду, переводом или доставкой по Паттайе. Рубли отправляем на карту любого банка РФ. Юани уходят моментально на Alipay.
+
+✔️ Выкупаем ключи TF2 (Team Fortress 2 — Mann Co. Supply Crate Key): 1 ключ = 1,63 USDT или 136,66 ₽. Передача через обмен в Steam, оплата после получения.
+
+🚀 Менеджер @Kometa_ex
+❤️ Отзывы и обсуждения — здесь
+
+🤩 Kometa Exchange — деньги на нужной орбите.`;
+const plain = (html) => html.replace(/<[^>]+>/g, '');
+
+test('главная группа: каждый день в 9:00 видео и цены сайта в теме 5, слово в слово по образцу', async () => {
+  const { bot, sent, posts } = makeBot();
+  await bot.handleUpdate(added(MAIN));
+  await bot.clientRates(at('2026-12-29T01:59:00Z'));
+  assert.equal(posts.length, 0, '8:59 — рано');
+  await bot.clientRates(at('2026-12-29T02:00:00Z'));
+  await bot.clientRates(at('2026-12-29T02:10:00Z'));
+  assert.equal(posts.length, 1);
+  const form = posts[0];
+  assert.deepEqual([form.get('chat_id'), form.get('message_thread_id'), form.get('parse_mode')], [String(MAIN.id), '5', 'HTML']);
+  assert.equal(plain(form.get('caption')), CLIENT_POST);
+  assert.ok(plain(form.get('caption')).length <= 1024, 'предел подписи в Telegram');
+  assert.ok(form.get('animation').size > 100000);
+  // Сетке с себестоимостью здесь не место, даже если её попросят
+  await bot.morningPost(at('2026-12-29T02:00:00Z'));
+  await bot.handleUpdate(message(MAIN, '/morning on', undefined, { sender_chat: MAIN }));
+  assert.equal(store.chat(MAIN.id).team, 0);
+  assert.ok(sent.every((m) => !/Себестоимость QR/.test(m.text)));
+  net.site = sitePrices('2026-12-30T01:30:00Z');
+  await bot.clientRates(at('2026-12-30T02:00:00Z'));
+  assert.match(plain(posts[1].get('caption')), /Курс на 30\.12/);
+});
+
+test('нет курса или он устарел — поста нет, пока сайт не обновится', async () => {
+  const { bot, posts, fail } = makeBot();
+  await bot.handleUpdate(added(MAIN));
+  net.site = sitePrices('2026-12-28T19:00:00Z');
+  await assert.rejects(bot.clientRates(at('2026-12-29T02:00:00Z')), /устарел/);
+  net.site = sitePrices('2026-12-29T02:00:00Z').filter((p) => p.from !== 'THB');
+  await assert.rejects(bot.clientRates(at('2026-12-29T02:05:00Z')), /нет курса THB → RUB/);
+  net.site = sitePrices('2026-12-29T02:00:00Z').filter((p) => p.from !== 'KEY');
+  fail.post = true;
+  await bot.clientRates(at('2026-12-29T02:10:00Z'));
+  fail.post = false;
+  await bot.clientRates(at('2026-12-29T02:12:00Z'));
+  assert.equal(posts.length, 0, 'пять минут ещё не прошли');
+  await bot.clientRates(at('2026-12-29T02:15:00Z'));
+  assert.equal(posts.length, 1);
+  assert.doesNotMatch(posts[0].get('caption'), /ключ/, 'ключи сняты с сайта — нет их и в посте');
+});
+
+test('/post on включает курс в теме, где написана команда', async () => {
+  const { bot, sent, posts } = makeBot({ roles: { 22: 'member' } });
+  await bot.handleUpdate(added(GROUP));
+  await bot.handleUpdate(message(GROUP, '/post on', { id: 22 }));
+  assert.equal(store.chat(GROUP.id).post, 0, 'не админ');
+  await bot.handleUpdate(message(GROUP, '/post on', OWNER, { is_topic_message: true, message_thread_id: 77 }));
+  assert.deepEqual([store.chat(GROUP.id).post, store.chat(GROUP.id).topic, store.chat(GROUP.id).team], [1, 77, 0]);
+  assert.equal(sent.at(-1).message_thread_id, 77);
+  await bot.clientRates(at('2026-12-29T02:00:00Z'));
+  assert.equal(posts.at(-1).get('message_thread_id'), '77');
+  await bot.handleUpdate(message(GROUP, '/post off'));
+  assert.equal(store.chat(GROUP.id).post, 0);
+});
+
 // ---------- вопросы и память ----------
 
 test('канал: на обращение отвечает, посты без обращения не комментирует', async () => {
   const { bot, sent } = makeBot();
-  await bot.handleUpdate(added(CHANNEL));
+  await join(bot, CHANNEL);
   await bot.handleUpdate(post('Новая реклама: меняем рубли на баты за 15 минут'));
   assert.equal(sent.length + net.asked.length, 0);
   await bot.handleUpdate(post('@KometaTestBot какой курс'));
@@ -258,7 +374,7 @@ test('канал: на обращение отвечает, посты без о
 
 test('модель получает курсы инструментом, приёмка для неё — только QR', async () => {
   const { bot, sent } = makeBot();
-  await bot.handleUpdate(added(GROUP));
+  await join(bot, GROUP);
   net.ai = [call('get_rates'), say('Себестоимость 10 000 ฿ — 25 288 ₽')];
   await bot.handleUpdate(message(GROUP, '/ask посчитай 10000 бат'));
   assert.equal(sent[0].text, 'Себестоимость 10 000 ฿ — 25 288 ₽');
@@ -274,7 +390,7 @@ test('модель получает курсы инструментом, при�
 
 test('сбой инструмента и сбой модели не роняют бота', async () => {
   const { bot, sent } = makeBot();
-  await bot.handleUpdate(added(GROUP));
+  await join(bot, GROUP);
   net.ai = [call('chat_period', { from: 'вчера', to: null, limit: null }), say('Уточните дату')];
   await bot.handleUpdate(message(GROUP, '/ask что было вчера?'));
   assert.match(JSON.parse(net.asked[1].input.at(-1).output)['ошибка'], /дата нужна/);
@@ -286,8 +402,8 @@ test('сбой инструмента и сбой модели не роняют
 test('переписка находится по началу слова и не утекает в чужой чат', async () => {
   const other = { id: -1003, title: 'Второй чат', type: 'supergroup' };
   const { bot } = makeBot({ roles: {} });
-  await bot.handleUpdate(added(GROUP));
-  await bot.handleUpdate(added(other));
+  await join(bot, GROUP);
+  await join(bot, other);
   store.set('smalltalk:' + GROUP.id, 'off');
   net.ai = [say('{"влезать": false}')];
   await bot.handleUpdate(message(GROUP, 'договорились: лимиты по QR 300 тысяч', { id: 31, username: 'anna' }));
@@ -304,7 +420,7 @@ test('переписка находится по началу слова и не
 
 test('файл разбирается сразу, а вопрос ответом на него получает сам файл', async () => {
   const { bot } = makeBot();
-  await bot.handleUpdate(added(GROUP));
+  await join(bot, GROUP);
   const doc = { file_id: 'f1', file_name: 'чек.txt', mime_type: 'text/plain', file_size: 40 };
   net.ai = [say('Чек на 150 000 рублей')];
   const sentFile = message(GROUP, undefined, { id: 31, username: 'anna' }, { document: doc });
@@ -318,7 +434,7 @@ test('файл разбирается сразу, а вопрос ответом
 
 test('повторное и залежавшееся сообщение второй раз не отвечаем', async () => {
   const { bot, sent } = makeBot();
-  await bot.handleUpdate(added(GROUP));
+  await join(bot, GROUP);
   const update = message(GROUP, '/rates');
   await bot.handleUpdate(update);
   await bot.handleUpdate(update);
@@ -329,7 +445,7 @@ test('повторное и залежавшееся сообщение втор
 
 test('группа стала супергруппой — настройки и память переезжают', async () => {
   const { bot } = makeBot();
-  await bot.handleUpdate(added({ ...GROUP, type: 'group' }));
+  await join(bot, { ...GROUP, type: 'group' });
   store.save({ chatId: GROUP.id, msgId: 1, author: 'a', text: 'старое' });
   await bot.handleUpdate(message(GROUP, undefined, OWNER, { migrate_to_chat_id: -100777 }));
   assert.equal(store.chat(-100777).morning, 1);

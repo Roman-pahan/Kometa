@@ -13,12 +13,18 @@
  *                     задать их руками, а не добавлением бота в чат
  *
  * Свои чаты бот узнаёт сам. Кто первым добавил его в группу или канал, тот
- * владелец, а этот чат — основной: туда каждый день уходит сетка. Дальше бот
- * обслуживает только чаты, куда его добавил владелец, остальные не слушает.
+ * владелец. Дальше бот обслуживает только чаты, куда его добавил владелец,
+ * остальные не слушает.
+ *
+ * Чаты бывают двух видов. В новом чате бот молчит и команд от участников не
+ * слушает: там могут быть клиенты, а он знает себестоимость. Админ включает
+ * либо /morning on — чат команды, с сеткой и ответами, либо /post on — курс для
+ * клиентов раз в день. В главной группе @Kometa_Exchange курс включён сразу.
  */
 
 const crypto = require('crypto');
 const brain = require('./brain');
+const clientPost = require('./client-post');
 const files = require('./files');
 const lib = require('./rates');
 const { openStore } = require('./store');
@@ -44,7 +50,8 @@ const HELP = `Я помощник команды Kometa.
 КОМАНДЫ
 /rates — QR, бат и сетка одним сообщением
 /chart — график QR за две недели
-/morning on | off — присылать ли сюда сетку каждый день в 9:00 по Таиланду
+/morning on | off — присылать ли сюда сетку каждый день в 9:00 по Таиланду. В ней себестоимость, поэтому только для чата команды
+/post on | off — публиковать ли сюда каждый день в 9:00 курс для клиентов: видео и цены с сайта
 /smalltalk on | off — болтать ли мне в этом чате
 /help — эта справка
 
@@ -83,14 +90,15 @@ async function telegram(method, body) {
 
 /**
  * Сам бот. Всё внешнее передаётся: store — память, rates — курсы, tg — вызов
- * Telegram, siteContact — ник оператора для посторонних.
+ * Telegram, siteContact — ник оператора для посторонних, sitePrices — цены сайта.
  */
-function createBot({ store, rates, tg = telegram, siteContact = () => '' }) {
+function createBot({ store, rates, tg = telegram, siteContact = () => '', sitePrices = () => [] }) {
   let me = { id: 0, username: '', first_name: 'Помощник' };
   const members = new Map();       // «чат:человек» → { ok, at }
   const strangers = new Map();     // человек → когда отвечали
   const spoke = new Map();         // «вид:чат» → когда вмешивались
   const morningTry = new Map();    // чат → когда пробовать снова
+  const postTry = new Map();       // то же для курса клиентам
   const queue = files.createQueue();
 
   const pinned = () => String(process.env.TG_AI_CHATS || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -103,9 +111,18 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '' }) {
 
   // ---------- чьи чаты ----------
 
-  function connect(chat, morning) {
-    store.addChat({ id: chat.id, title: chat.title, type: chat.type, morning });
-    console.log(`[ai-bot] подключён чат «${chat.title}» (${chat.type}, ${chat.id})${morning ? ', сетка — сюда' : ''}`);
+  function connect(chat) {
+    store.addChat({ id: chat.id, title: chat.title, type: chat.type });
+    if (clientPost.isMain(chat)) store.setPost(chat.id, true, clientPost.TOPIC);
+    console.log(`[ai-bot] подключён чат «${chat.title}» (${chat.type}, ${chat.id})${store.chat(chat.id).post ? ', курс для клиентов — сюда' : ''}`);
+  }
+
+  /** Командует ли сообщением админ чата. Канал и анонимный админ пишут от имени самого чата. */
+  async function byAdmin(msg) {
+    if (msg.sender_chat) return msg.sender_chat.id === msg.chat.id;
+    if (String(msg.from.id) === store.get('owner')) return true;
+    const m = await tg('getChatMember', { chat_id: msg.chat.id, user_id: msg.from.id }).catch(() => ({}));
+    return ['creator', 'administrator'].includes(m.status);
   }
 
   /** Бота добавили в чат, убрали из него или сменили права */
@@ -117,24 +134,27 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '' }) {
       return store.removeChat(chat.id);
     }
     if (chat.type === 'channel' && state.can_post_messages === false) {
-      console.error(`[ai-bot] в канале «${chat.title}» нет права публиковать — сетку не отправить`);
+      console.error(`[ai-bot] в канале «${chat.title}» нет права публиковать`);
     }
     if (store.chat(chat.id)) return;
+    // Главная группа своя, кто бы ни добавил туда бота; владельцем это не делает
+    if (clientPost.isMain(chat)) return connect(chat);
     const owner = store.get('owner');
     // Анонимный админ приходит под общим для всего Telegram служебным ботом: чат
     // подключаем, но владельцем такого не записываем — им назвался бы кто угодно
     if (owner === null) store.set('owner', from.is_bot ? 'аноним' : from.id);
     if (owner === null || String(from.id) === owner || pinned().includes(String(chat.id))) {
-      return connect(chat, !store.chats().length);
+      return connect(chat);
     }
     console.log(`[ai-bot] чужой чат «${chat.title}» (${chat.id}) — не обслуживаю`);
   }
 
-  /** Рабочие чаты, в которых состоит человек; владельцу — все. Пусто и не владелец — посторонний. */
+  /** Чаты команды, в которых состоит человек; владельцу — все. Пусто и не владелец — посторонний. */
   async function chatsOf(userId) {
-    if (String(userId) === store.get('owner')) return store.chats().map((c) => c.id);
+    const team = store.chats().filter((c) => c.team);
+    if (String(userId) === store.get('owner')) return team.map((c) => c.id);
     const own = [];
-    for (const chat of store.chats()) {
+    for (const chat of team) {
       const key = `${chat.id}:${userId}`;
       let known = members.get(key);
       if (!known || Date.now() - known.at > MEMBER_CACHE_MS) {
@@ -157,7 +177,7 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '' }) {
     }
     store.save({ chatId, author: '@' + me.username, text });
   }
-  const reply = (msg, text) => send(msg.chat.id, text, { reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } });
+  const reply = (msg, text) => send(msg.chat.id, text, { ...(msg.is_topic_message ? { message_thread_id: msg.message_thread_id } : {}), reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } });
 
   async function sendPicture(msg, { buffer, caption }) {
     const form = new FormData();
@@ -236,7 +256,9 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '' }) {
     if (name === 'morning') {
       if (isPrivate(msg.chat)) return reply(msg, 'Сетка по расписанию — для групп и каналов. Здесь есть /rates.');
       const on = toggle(arg);
+      if (on && msg.chat.username) return reply(msg, 'Этот чат открытый, а сетка — для команды. Сюда её не публикую. Курс для клиентов — /post on');
       if (on !== null) {
+        if (on) store.setTeam(id);
         store.setMorning(id, on);
         // Включили днём — первая придёт завтра утром, а не сразу
         if (on && lib.thaiHour() >= MORNING_HOUR) store.set('morning:' + id, lib.thaiDay());
@@ -244,6 +266,17 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '' }) {
       return reply(msg, store.chat(id).morning
         ? 'Сетка сюда включена: каждый день в 9:00 по Таиланду. Выключить — /morning off'
         : 'Сетка сюда выключена. Включить — /morning on');
+    }
+    if (name === 'post') {
+      if (isPrivate(msg.chat)) return reply(msg, 'Курс для клиентов — для групп и каналов: напишите /post on там.');
+      const on = toggle(arg);
+      if (on !== null) {
+        store.setPost(id, on, msg.is_topic_message ? msg.message_thread_id : null);
+        if (on && lib.thaiHour() >= MORNING_HOUR) store.set('post:' + id, lib.thaiDay());
+      }
+      return reply(msg, store.chat(id).post
+        ? 'Курс буду публиковать сюда каждый день в 9:00 по Таиланду. Выключить — /post off'
+        : 'Курс сюда не публикую. Включить — /post on');
     }
     if (name === 'smalltalk') {
       const on = toggle(arg);
@@ -272,7 +305,15 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '' }) {
       if (!owner && !(await chatsOf(msg.from.id)).length) return onStranger(msg);
     } else if (!store.chat(msg.chat.id)) {
       if (!pinned().includes(String(msg.chat.id))) return;
-      connect(msg.chat, !store.chats().length);
+      connect(msg.chat);
+      if (!msg.chat.username) store.setTeam(msg.chat.id);
+    }
+    // Не чат команды: ничего не читаем и не запоминаем, кроме двух команд админа
+    if (!isPrivate(msg.chat) && !store.chat(msg.chat.id).team) {
+      const cmd = String(msg.text || '').trim().match(/^\/(morning|post)(?:@(\w+))?(?:\s+(\S+))?/i);
+      if (!cmd || (cmd[2] && cmd[2].toLowerCase() !== me.username.toLowerCase())) return;
+      if (now - msg.date * 1000 > STALE_MS || !(await byAdmin(msg))) return;
+      return command(msg, cmd[1].toLowerCase(), cmd[3] || '');
     }
 
     const file = files.pickFile(msg);
@@ -289,7 +330,7 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '' }) {
 
     const cmd = msg.text.match(/^\/(\w+)(?:@(\w+))?(?:\s+(\S+))?/);
     if (cmd && cmd[2] && cmd[2].toLowerCase() !== me.username.toLowerCase()) return;   // команда другому боту
-    if (cmd && ['help', 'start', 'rates', 'chart', 'morning', 'smalltalk'].includes(cmd[1].toLowerCase())) {
+    if (cmd && ['help', 'start', 'rates', 'chart', 'morning', 'post', 'smalltalk'].includes(cmd[1].toLowerCase())) {
       return command(msg, cmd[1].toLowerCase(), cmd[3] || '');
     }
 
@@ -350,23 +391,43 @@ function createBot({ store, rates, tg = telegram, siteContact = () => '' }) {
     }
   }
 
+  /** Раз в день в 9:00 по Таиланду — курс для клиентов. Повторы — как у сетки. */
+  async function clientRates(now = Date.now()) {
+    if (lib.thaiHour(now) < MORNING_HOUR) return;
+    const day = lib.thaiDay(now);
+    const due = store.chats().filter((c) => c.post && store.get('post:' + c.id) !== day && (postTry.get(c.id) || 0) <= now);
+    if (!due.length) return;
+    for (const c of due) postTry.set(c.id, now + MORNING_RETRY_MS);
+    const text = clientPost.caption(sitePrices(), { now, contact: siteContact() });
+    for (const c of due) {
+      try {
+        await tg('sendAnimation', clientPost.build(c.id, c.topic, text));
+        store.set('post:' + c.id, day);
+        console.log(`[ai-bot] курс для клиентов опубликован в «${c.title}»`);
+      } catch (err) {
+        console.error(`[ai-bot] курс для клиентов в «${c.title}»:`, err.message);
+      }
+    }
+  }
+
   async function tick(now = Date.now()) {
     await morningPost(now).catch((err) => console.error('[ai-bot] сетка:', err.message));
+    await clientRates(now).catch((err) => console.error('[ai-bot] курс для клиентов:', err.message));
     // 23:00 по Таиланду — час фиксации: берём курс ЦБ на завтра
     if (lib.thaiHour(now) === 23) await rates.tomorrow(now).catch((err) => console.error('[ai-bot] фиксация:', err.message));
   }
 
-  return { handleUpdate, morningPost, tick, setMe: (user) => { me = user; } };
+  return { handleUpdate, morningPost, clientRates, tick, setMe: (user) => { me = user; } };
 }
 
 /** Подключает бота к серверу. Без токена выключен, сайт работает как раньше. */
-function mount(app, { baseUrl, dbFile, siteContact }) {
+function mount(app, { baseUrl, dbFile, siteContact, sitePrices }) {
   if (!token()) {
     console.log('[ai-bot] выключен: нет TG_AI_BOT_TOKEN');
     return;
   }
   const store = openStore(dbFile);
-  const bot = createBot({ store, rates: lib.createRates(store), siteContact });
+  const bot = createBot({ store, rates: lib.createRates(store), siteContact, sitePrices });
 
   app.post(WEBHOOK_PATH, (req, res) => {
     const given = Buffer.from(String(req.get('X-Telegram-Bot-Api-Secret-Token') || ''));
@@ -386,22 +447,24 @@ function mount(app, { baseUrl, dbFile, siteContact }) {
     try {
       const me = await telegram('getMe');
       bot.setMe(me);
-      await telegram('setMyCommands', {
-        commands: [
-          { command: 'rates', description: 'QR, бат и сетка' },
-          { command: 'ask', description: 'задать вопрос' },
-          { command: 'chart', description: 'график QR за две недели' },
-          { command: 'morning', description: 'сетка сюда в 9:00: on / off' },
-          { command: 'smalltalk', description: 'болтовня в чате: on / off' },
-          { command: 'help', description: 'что я умею' },
-        ],
-      });
+      const commands = [
+        { command: 'rates', description: 'QR, бат и сетка' },
+        { command: 'ask', description: 'задать вопрос' },
+        { command: 'chart', description: 'график QR за две недели' },
+        { command: 'morning', description: 'сетка сюда в 9:00: on / off' },
+        { command: 'post', description: 'курс для клиентов сюда в 9:00: on / off' },
+        { command: 'smalltalk', description: 'болтовня в чате: on / off' },
+        { command: 'help', description: 'что я умею' },
+      ];
+      // Меню — в личке и у админов: клиентам в группе рабочие команды показывать незачем
+      await telegram('deleteMyCommands');
+      for (const type of ['all_private_chats', 'all_chat_administrators']) await telegram('setMyCommands', { commands, scope: { type } });
       // Очередь не сбрасываем: в ней может лежать «бота добавили в канал»
       await telegram('setWebhook', {
         url: baseUrl + WEBHOOK_PATH, secret_token: secretFor(token()),
         allowed_updates: ['message', 'channel_post', 'my_chat_member'],
       });
-      const chats = store.chats().map((c) => `«${c.title}»${c.morning ? ' (сетка)' : ''}`).join(', ');
+      const chats = store.chats().map((c) => `«${c.title}»${c.morning ? ' (сетка)' : ''}${c.post ? ' (курс для клиентов)' : ''}`).join(', ');
       console.log(`[ai-bot] @${me.username} подключён, чаты: ${chats || 'пока нет — добавьте бота в чат'}` +
         `${me.can_read_all_group_messages ? '' : '; режим приватности включён: в группах вижу только обращения'}` +
         `${brain.cfg().key ? '' : '; нет OPENAI_API_KEY — отвечаю только про курсы'}`);
