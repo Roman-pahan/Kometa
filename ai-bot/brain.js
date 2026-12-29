@@ -21,10 +21,10 @@ const RULES = fs.readFileSync(path.join(__dirname, 'rules.md'), 'utf8').trim();
 
 const cfg = () => ({
   key: (process.env.OPENAI_API_KEY || '').trim(),
-  model: process.env.OPENAI_MODEL || 'gpt-5.6-terra',
+  model: process.env.OPENAI_MODEL || 'gpt-6.1-terra',
   // Дешёвая модель: решает, стоит ли вмешаться без обращения, и болтает
-  watchModel: process.env.OPENAI_WATCH_MODEL || 'gpt-5.6-luna',
-  transcribeModel: process.env.OPENAI_TRANSCRIBE_MODEL || 'whisper-1',
+  watchModel: process.env.OPENAI_WATCH_MODEL || 'gpt-6-luna',
+  transcribeModel: process.env.OPENAI_TRANSCRIBE_MODEL || 'gpt-transcribe',
 });
 
 const tool = (name, description, properties = {}) => ({
