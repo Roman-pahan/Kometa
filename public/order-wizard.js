@@ -13,6 +13,11 @@ const OrderWizard = (() => {
   };
   const SOURCE = { wallet: 'Кошелёк', exchange: 'Биржа' };
   const PAYOUT = { atm: 'Банкомат', delivery: 'Доставка', transfer: 'Перевод' };
+  // Подсказка к комментарию: про другую криптовалюту — только тем, кто меняет крипту
+  const COMMENT = {
+    RUB: { hint: 'Необязательно. Всё, что важно знать оператору.', example: 'Например: баты нужны сегодня до 18:00' },
+    USDT: { hint: 'Необязательно. Если меняете другую криптовалюту — напишите, какую.', example: 'Например: меняю TON' },
+  };
   const NETWORKS = ['TRC20', 'ERC20', 'BEP20', 'TON', 'SOL'];
 
   const text = value => String(value ?? '').trim();
@@ -39,6 +44,13 @@ const OrderWizard = (() => {
     }
     if (step === 'payout') return PAYOUT[a.payout] ? '' : 'Выберите, как получить баты';
     return '';
+  }
+
+  // Сменили валюту: сумма в рублях и в USDT — разные числа, а «меняю TON» к рублям не относится
+  function changeGive(a, give) {
+    const next = { ...a, give };
+    if (a.give && a.give !== give) { delete next.amount; delete next.comment; }
+    return next;
   }
 
   // Первый вопрос, на который ответа ещё нет: у готовой заявки это сверка
@@ -92,7 +104,7 @@ const OrderWizard = (() => {
     } catch (_) { return null; }
   }
 
-  return { GIVE, SOURCE, PAYOUT, NETWORKS, steps, problem, firstOpen, summary, message, telegramLink, pick, restore, number, baht };
+  return { GIVE, SOURCE, PAYOUT, COMMENT, NETWORKS, steps, problem, changeGive, firstOpen, summary, message, telegramLink, pick, restore, number, baht };
 })();
 
 if (typeof module !== 'undefined') module.exports = OrderWizard;
@@ -197,8 +209,8 @@ function initOrderWizard(root, { directions, telegram, rublesNotice }) {
     ], a.payout) +
       (a.payout === 'delivery' ? input('details', 'Куда привезти (можно уточнить в чате)', 'placeholder="Город, улица, дом"') : '') +
       (a.payout === 'transfer' ? input('details', 'Банк и номер счёта (можно уточнить в чате)', 'placeholder="Kasikorn, 123-4-56789-0"') : ''),
-    comment: () => `<label class="field"><span>Необязательно. Если меняете другую криптовалюту — напишите, какую.</span>
-        <textarea data-field="comment" rows="3" placeholder="Например: меняю TON">${esc(a.comment || '')}</textarea></label>`,
+    comment: () => `<label class="field"><span>${W.COMMENT[a.give].hint}</span>
+        <textarea data-field="comment" rows="3" placeholder="${W.COMMENT[a.give].example}">${esc(a.comment || '')}</textarea></label>`,
     review: () => {
       const dir = dirFor(a);
       const link = W.telegramLink(telegram, body());
@@ -262,9 +274,7 @@ function initOrderWizard(root, { directions, telegram, rublesNotice }) {
     });
     root.querySelectorAll('[data-give]').forEach(btn => {
       btn.onclick = () => {
-        // Сумма в рублях и в USDT — разные числа, прежнюю не переносим
-        if (a.give && a.give !== btn.dataset.give) delete a.amount;
-        a.give = btn.dataset.give;
+        a = W.changeGive(a, btn.dataset.give);
         trackEvent('exchange_click');
         forward();
       };

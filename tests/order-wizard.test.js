@@ -71,3 +71,14 @@ test('сменили валюту — недостающее спросят за
   assert.equal(W.firstOpen({ ...rubles, give: 'USDT' }, dirFor), 'source');
   assert.equal(W.firstOpen({ give: 'RUB', payout: 'atm' }, dirFor), 'amount');
 });
+
+test('в рублёвой заявке про криптовалюту не спрашиваем', () => {
+  assert.doesNotMatch(Object.values(W.COMMENT.RUB).join(' '), /крипт|TON|USDT/i);
+  assert.match(W.COMMENT.USDT.hint, /другую криптовалюту/);
+  // Вернулись и выбрали рубли — комментарий о крипте и прежняя сумма не остаются
+  const switched = W.changeGive(exchange, 'RUB');
+  assert.equal(switched.comment, undefined);
+  assert.equal(switched.amount, undefined);
+  assert.equal(switched.payout, 'delivery');
+  assert.deepEqual(W.changeGive(exchange, 'USDT'), exchange, 'та же валюта — ответы на месте');
+});
