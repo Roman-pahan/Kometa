@@ -238,15 +238,15 @@ if (ENCRYPT_SECRETS) {
 }
 
 // Первичное наполнение направлений обмена
-// Порядок задан оператором: сверху то, чем торгуют чаще.
+// Порядок задан оператором: сверху рубли и тезер в баты.
 // В названиях только значки валют: подробности клиент узнаёт внутри, у оператора.
 const DEFAULT_DIRECTIONS = [
-  { from_cur: 'USDT', to_cur: 'RUB', label: '₮ → ₽', payment_note: '', markup_pct: 2, min_from: 30, max_from: 15000, sort: 10 },
-  { from_cur: 'RUB', to_cur: 'USDT', label: '₽ → ₮', payment_note: '', markup_pct: 2, min_from: 3000, max_from: 1500000, sort: 20 },
-  { from_cur: 'RUB', to_cur: 'THB', label: '₽ → ฿', payment_note: '', markup_pct: 2, min_from: 0, min_to: 3000, max_from: 1500000, sort: 30 },
-  { from_cur: 'THB', to_cur: 'RUB', label: '฿ → ₽', payment_note: '', markup_pct: 2, min_from: 1000, max_from: 500000, sort: 40 },
-  { from_cur: 'THB', to_cur: 'USDT', label: '฿ → ₮', payment_note: '', markup_pct: 2, min_from: 1000, max_from: 500000, sort: 50 },
-  { from_cur: 'USDT', to_cur: 'THB', label: '₮ → ฿', payment_note: '', markup_pct: 2, min_from: 0, min_to: 3000, max_from: 15000, sort: 60 },
+  { from_cur: 'RUB', to_cur: 'THB', label: '₽ → ฿', payment_note: '', markup_pct: 2, min_from: 0, min_to: 3000, max_from: 1500000, sort: 10 },
+  { from_cur: 'USDT', to_cur: 'THB', label: '₮ → ฿', payment_note: '', markup_pct: 2, min_from: 0, min_to: 3000, max_from: 15000, sort: 20 },
+  { from_cur: 'USDT', to_cur: 'RUB', label: '₮ → ₽', payment_note: '', markup_pct: 2, min_from: 30, max_from: 15000, sort: 30 },
+  { from_cur: 'RUB', to_cur: 'USDT', label: '₽ → ₮', payment_note: '', markup_pct: 2, min_from: 3000, max_from: 1500000, sort: 40 },
+  { from_cur: 'THB', to_cur: 'RUB', label: '฿ → ₽', payment_note: '', markup_pct: 2, min_from: 1000, max_from: 500000, sort: 50 },
+  { from_cur: 'THB', to_cur: 'USDT', label: '฿ → ₮', payment_note: '', markup_pct: 2, min_from: 1000, max_from: 500000, sort: 60 },
   { from_cur: 'RUB', to_cur: 'CNY', label: '₽ → ¥', payment_note: '', markup_pct: 2.5, min_from: 3000, max_from: 1000000, sort: 70 },
   { from_cur: 'USDT', to_cur: 'CNY', label: '₮ → ¥', payment_note: '', markup_pct: 2.5, min_from: 30, max_from: 15000, sort: 80 },
   { from_cur: 'THB', to_cur: 'CNY', label: '฿ → ¥', payment_note: '', markup_pct: 2.5, min_from: 1000, max_from: 500000, sort: 90 },
