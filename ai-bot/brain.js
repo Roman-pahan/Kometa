@@ -57,16 +57,12 @@ const TOOLS = [
   { type: 'web_search', search_context_size: 'medium' },
 ];
 
-/** Временное правило QR словами — пока оно действует, оно главнее обычной формулы */
+/** Пока действует временное правило, QR не равен ЦБ × 1,0475 — иначе модель сочтёт цифру ошибкой */
 function tempQrRule(now) {
   const rule = lib.tempQr(lib.thaiDay(now));
   if (!rule) return '';
-  const desk = (d) => `${d.name} — ${lib.num(d.value, 2)} ₽/USDT по ${lib.shortDay(d.to)} включительно` +
-    (d.to < rule.to && d.markup ? `, потом курс ЦБ × ${String(d.markup).replace('.', ',')}` : '');
-  return `
-ВРЕМЕННО, С ${lib.shortDay(rule.from)} ПО ${lib.shortDay(rule.to)} ВКЛЮЧИТЕЛЬНО, это главнее формулы и правил выше и ниже:
-QR — самая дешёвая из двух платёжек: ${rule.desks.map(desk).join('; ')}. Эти две платёжки называть можно.
-С ${lib.shortDay(lib.shiftDay(rule.to, 1))} снова как обычно: курс ЦБ × 1,0475.
+  return `ВРЕМЕННО, с ${lib.shortDay(rule.from)} по ${lib.shortDay(rule.to)} включительно, QR задан командой, а не формулой: называй то, что в get_rates,
+формулу к нему не применяй. С ${lib.shortDay(lib.shiftDay(rule.to, 1))} снова курс ЦБ × 1,0475.
 `;
 }
 
@@ -144,13 +140,12 @@ async function ratesForModel(rates, now = Date.now()) {
   // Пока действует временное правило, QR на завтра известен и без курса ЦБ
   const day = lib.shiftDay(lib.thaiDay(now), 1);
   const later = lib.qrOn(day, next && next.rate);
-  const desks = (q) => (q.desks ? { платёжка: q.desk, все_платёжки: Object.fromEntries(q.desks.map((d) => [d.name, r4(d.value)])) } : {});
   const quote = (q) => ({ bid: q.bid, ask: q.ask, минимум_24ч: q.low24, максимум_24ч: q.high24, замер: lib.thaiStamp(q.at) });
   return {
     qr: r.qr.value
-      ? { себестоимость_руб_за_usdt: r4(r.qr.value), ...desks(r.qr), курс_цб: r.qr.cbr, цб_выставил_на: r.qr.cbrDate, действует_на: r.qr.day }
+      ? { себестоимость_руб_за_usdt: r4(r.qr.value), курс_цб: r.qr.cbr, цб_выставил_на: r.qr.cbrDate, действует_на: r.qr.day }
       : { ошибка: r.qr.error },
-    qr_на_завтра: later && later.sure ? { на: day, руб_за_usdt: r4(later.value), ...desks(later), курс_цб: (next && next.rate) || undefined }
+    qr_на_завтра: later && later.sure ? { на: day, руб_за_usdt: r4(later.value), курс_цб: (next && next.rate) || undefined }
       : (next || 'ещё не решён: курс берётся в 23:00 по Таиланду'),
     qr_по_дням: Array.isArray(history) ? Object.fromEntries(history.map((h) => [h.day, r4(h.value)])) : history,
     бат: r.thb ? {
