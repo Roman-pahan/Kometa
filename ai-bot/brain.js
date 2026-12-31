@@ -57,6 +57,19 @@ const TOOLS = [
   { type: 'web_search', search_context_size: 'medium' },
 ];
 
+/** Временное правило QR словами — пока оно действует, оно главнее обычной формулы */
+function tempQrRule(now) {
+  const rule = lib.tempQr(lib.thaiDay(now));
+  if (!rule) return '';
+  const desk = (d) => `${d.name} — ${lib.num(d.value, 2)} ₽/USDT по ${lib.shortDay(d.to)} включительно` +
+    (d.to < rule.to && d.markup ? `, потом курс ЦБ × ${String(d.markup).replace('.', ',')}` : '');
+  return `
+ВРЕМЕННО, С ${lib.shortDay(rule.from)} ПО ${lib.shortDay(rule.to)} ВКЛЮЧИТЕЛЬНО, это главнее формулы и правил выше и ниже:
+QR — самая дешёвая из двух платёжек: ${rule.desks.map(desk).join('; ')}. Эти две платёжки называть можно.
+С ${lib.shortDay(lib.shiftDay(rule.to, 1))} снова как обычно: курс ЦБ × 1,0475.
+`;
+}
+
 function instructions(name, now) {
   const today = new Date(now).toLocaleString('ru-RU', { timeZone: 'Asia/Bangkok', dateStyle: 'full', timeStyle: 'short' });
   return `Ты — ${name}, помощник команды обменника Kometa Exchange в рабочем Telegram-чате.
@@ -71,7 +84,7 @@ function instructions(name, now) {
 если спросили про СБП — это и есть наш QR.
 Себестоимость QR = курс ЦБ × 1,0475. Когда берётся курс ЦБ и на какие дни действует — в правилах ниже.
 QR на завтра называй, только если он есть в get_rates; если его ещё нет — скажи, что курс берётся в 23:00 по Таиланду.
-
+${tempQrRule(now)}
 БАТ И РУПИЯ
 Спрашивают в общем — «какой курс», «что по бату», «дай сетку» — выведи готовую сводку из get_rates слово в слово, ничего не меняя.
 Себестоимость: рубли клиента → USDT по QR → продаём USDT на бирже по bid. Комиссии уже учтены: −0,25% на бат, −0,5% на рупию.
@@ -128,12 +141,16 @@ async function ratesForModel(rates, now = Date.now()) {
   const [r, next, history, week] = await Promise.all([
     rates.collect({ now }), soft(rates.tomorrow(now)), soft(rates.qrHistory(14, now)), soft(rates.bitkubHistory(7, now)),
   ]);
+  // Пока действует временное правило, QR на завтра известен и без курса ЦБ
+  const day = lib.shiftDay(lib.thaiDay(now), 1);
+  const later = lib.qrOn(day, next && next.rate);
+  const desks = (q) => (q.desks ? { платёжка: q.desk, все_платёжки: Object.fromEntries(q.desks.map((d) => [d.name, r4(d.value)])) } : {});
   const quote = (q) => ({ bid: q.bid, ask: q.ask, минимум_24ч: q.low24, максимум_24ч: q.high24, замер: lib.thaiStamp(q.at) });
   return {
     qr: r.qr.value
-      ? { себестоимость_руб_за_usdt: r4(r.qr.value), курс_цб: r.qr.cbr, цб_выставил_на: r.qr.cbrDate, действует_на: r.qr.day }
+      ? { себестоимость_руб_за_usdt: r4(r.qr.value), ...desks(r.qr), курс_цб: r.qr.cbr, цб_выставил_на: r.qr.cbrDate, действует_на: r.qr.day }
       : { ошибка: r.qr.error },
-    qr_на_завтра: next && next.rate ? { на: next.day, руб_за_usdt: r4(next.rate * lib.QR_MARKUP), курс_цб: next.rate }
+    qr_на_завтра: later && later.sure ? { на: day, руб_за_usdt: r4(later.value), ...desks(later), курс_цб: (next && next.rate) || undefined }
       : (next || 'ещё не решён: курс берётся в 23:00 по Таиланду'),
     qr_по_дням: Array.isArray(history) ? Object.fromEntries(history.map((h) => [h.day, r4(h.value)])) : history,
     бат: r.thb ? {

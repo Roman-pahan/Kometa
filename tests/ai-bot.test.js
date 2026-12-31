@@ -14,6 +14,7 @@ process.env.OPENAI_API_KEY = 'test-key';
 delete process.env.TG_AI_CHATS;
 
 const lib = require('../ai-bot/rates');
+const brain = require('../ai-bot/brain');
 const { openStore } = require('../ai-bot/store');
 const aiBot = require('../ai-bot');
 
@@ -153,6 +154,34 @@ test('QR живёт по фиксации: пятничный курс — до 
   assert.equal(await qrAt('2026-12-22T05:00:00Z'), '87.16');
 });
 
+test('с 31.12 по 11.01 QR — самая дешёвая из двух платёжек, потом снова от ЦБ', async () => {
+  const on = (day, cbr) => { const q = lib.qrOn(day, cbr); return q && [q.desk, Number(q.value.toFixed(4))]; };
+  assert.deepEqual(on('2026-12-30', 83), [undefined, 86.9425]);
+  assert.deepEqual(on('2026-12-31', 83), ['Asia', 87.15]);
+  assert.deepEqual(on('2027-01-04', 80), ['Asia', 87.15], 'ЦБ не влияет, пока оба курса заданы вручную');
+  assert.deepEqual(on('2027-01-05', 83), ['Platino', 86.32]);   // Platino снова ЦБ + 4%
+  assert.deepEqual(on('2027-01-05', 85), ['Asia', 87.15]);
+  assert.deepEqual(on('2027-01-11', 85), ['Asia', 87.15]);
+  assert.deepEqual(on('2027-01-12', 83), [undefined, 86.9425]);
+  // ЦБ молчит: ручные курсы работают, а по формуле считать не из чего
+  assert.deepEqual(on('2026-12-31'), ['Asia', 87.15]);
+  assert.equal(lib.qrOn('2027-01-01').sure, true);
+  assert.equal(lib.qrOn('2027-01-05').sure, false);
+  assert.equal(lib.qrOn('2027-01-12'), null);
+
+  const now = at('2026-12-31T07:00:00Z');
+  const quote = { bid: 33.84, ask: 33.85, at: new Date(now).toISOString() };
+  const qr = lib.qrOn('2026-12-31', 83.0028);
+  const text = lib.bahtReport({ now, qr, thb: lib.bahtOffer(quote, qr.value) });
+  assert.match(text, /^Баты сейчас:\n\nСебестоимость QR: 87,1500 ₽\/USDT \(Asia; Platino 88,0500\)\.\n\nBitkub: /);
+  assert.match(text, /покупки бата −0,25%: 2,5818 ₽\/THB\./);
+
+  const rule = (iso) => brain.instructions('Галлей', at(iso)).match(/ВРЕМЕННО[^]*?1,0475\./)?.[0];
+  assert.match(rule('2026-12-31T07:00:00Z'), /С 31\.12 ПО 11\.01 .*\n.*Asia — 87,15 .* по 11\.01 включительно; Platino — 88,05 .* по 04\.01 включительно, потом курс ЦБ × 1,04\. .*\nС 12\.01 снова/);
+  assert.equal(rule('2026-12-30T07:00:00Z'), undefined);
+  assert.equal(rule('2027-01-11T17:00:00Z'), undefined, 'по Таиланду уже 12.01');
+});
+
 test('QR на завтра называется, только когда он решён', async () => {
   const rates = lib.createRates(store);
   assert.equal(await rates.tomorrow(at('2026-12-29T05:00:00Z')), null);               // ЦБ ещё не выставил
@@ -174,10 +203,11 @@ test('ЦБ молчит — берём зеркало, но не запомин�
 });
 
 test('нет источника — нет числа', async () => {
+  const now = at('2026-12-22T05:00:00Z');
   net.cbr = false; net.bitkub = null;
-  assert.match(lib.bahtReport(await lib.createRates(store).collect({ rupiah: false })), /нет курса ЦБ/);
+  assert.match(lib.bahtReport(await lib.createRates(store).collect({ now, rupiah: false })), /нет курса ЦБ/);
   net.cbr = true;
-  assert.match(lib.bahtReport(await lib.createRates(store).collect({ rupiah: false })), /Bitkub не отвечает/);
+  assert.match(lib.bahtReport(await lib.createRates(store).collect({ now, rupiah: false })), /Bitkub не отвечает/);
 });
 
 test('общий вопрос — готовая сводка, частный — модели', () => {
@@ -491,7 +521,11 @@ test('модель получает курсы инструментом, при�
   assert.ok(facts.qr['себестоимость_руб_за_usdt'] > 80);
   assert.equal(facts['бат'].bitkub_за_7_дней['максимум'], 34.2);
   assert.match(facts['рупия']['готовая_сводка'], /Indodax/);
-  assert.doesNotMatch(JSON.stringify(facts), /SBP|СБП|MG_Asia|Platino|Каньон|Rapira/i);
+  assert.doesNotMatch(JSON.stringify(facts), /SBP|СБП|MG_Asia|Каньон|Rapira/i);
+  // Названия платёжек — только на время временного правила
+  const usual = await brain.ratesForModel(lib.createRates(store), at('2026-12-22T05:00:00Z'));
+  assert.doesNotMatch(JSON.stringify(usual), /Asia|Platino|платёжк/i);
+  assert.ok(usual.qr['себестоимость_руб_за_usdt'] > 80);
 });
 
 test('сбой инструмента и сбой модели не роняют бота', async () => {

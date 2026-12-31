@@ -16,6 +16,19 @@
  */
 
 const QR_MARKUP = 1.0475;
+/**
+ * Временно, по указанию команды (31.12.2026): QR — это самая дешёвая из двух
+ * платёжек. Курс, который прислали вручную, действует по день to включительно,
+ * дальше платёжка считается от ЦБ; у кого наценки нет — та выбывает.
+ * После последнего дня всё само возвращается к ЦБ × QR_MARKUP.
+ */
+const TEMP_QR = {
+  from: '2026-12-31', to: '2027-01-11',
+  desks: [
+    { name: 'Asia', value: 87.15, to: '2027-01-11' },
+    { name: 'Platino', value: 88.05, to: '2027-01-04', markup: 1.04 },
+  ],
+};
 const THB_FEE = 0.0025;   // комиссия Bitkub на продажу USDT
 const IDR_FEE = 0.005;    // комиссия покупки рупий
 const GRID = [2, 3, 4, 5];
@@ -156,6 +169,24 @@ async function fetchCbrRange(from, to) {
 
 // ---------- расчёт ----------
 
+/** Временное правило, если оно действует в этот день; иначе null */
+const tempQr = (day) => (day >= TEMP_QR.from && day <= TEMP_QR.to ? TEMP_QR : null);
+
+/**
+ * QR на день, ₽ за USDT: { value, desk, desks, sure }. cbr — курс ЦБ на этот день, может быть неизвестен.
+ * desk и desks есть только во время временного правила; sure: false — курс не всех платёжек известен.
+ */
+function qrOn(day, cbr) {
+  const rule = tempQr(day);
+  if (!rule) return cbr ? { value: cbr * QR_MARKUP, sure: true } : null;
+  const live = rule.desks.filter((d) => day <= d.to || d.markup);
+  const desks = live
+    .map((d) => ({ name: d.name, value: day <= d.to ? d.value : cbr ? cbr * d.markup : null }))
+    .filter((d) => d.value)
+    .sort((a, b) => a.value - b.value);
+  return desks.length ? { value: desks[0].value, desk: desks[0].name, desks, sure: desks.length === live.length } : null;
+}
+
 /**
  * Сборщик курсов. store — настройки бота (get/set): там живут взятые фиксации
  * ЦБ и последний ответ Bitkub на случай, если источник замолчит.
@@ -211,7 +242,8 @@ function createRates(store) {
       bitkub(now),
       rupiah ? fetchRupiah(now) : [],
     ]);
-    const qr = cbr.rate ? { value: cbr.rate * QR_MARKUP, cbr: cbr.rate, cbrDate: cbr.date, day } : { value: null, day, error: cbr.error };
+    const found = qrOn(day, cbr.rate);
+    const qr = found ? { ...found, cbr: cbr.rate, cbrDate: cbr.date, day } : { value: null, day, error: cbr.error };
     return { now, qr, thb: thb && bahtOffer(thb, qr.value), idr: idr.length ? rupiahOffer(idr, qr.value) : null };
   }
 
@@ -223,7 +255,7 @@ function createRates(store) {
     const out = [];
     for (let day = from; day <= to; day = shiftDay(day, 1)) {
       const last = set.filter((r) => r.date <= day).at(-1);
-      if (last) out.push({ day, value: last.rate * QR_MARKUP });
+      if (last) out.push({ day, value: qrOn(day, last.rate).value });
     }
     return out;
   }
@@ -261,15 +293,22 @@ const grid = (rows, digits, sign) => rows.map(({ m, value }) => `${m}% → ${spa
 const bidAsk = (q, digits, unit) =>
   `${spaced(num(q.bid, digits))} bid / ${q.ask == null ? '—' : spaced(num(q.ask, digits))} ask ${unit} за USDT`;
 
+/** Строка QR. Пока действует временное правило, в скобках видно, кого выбрали и из кого */
+function qrLine({ value, desks }) {
+  if (!desks) return `Себестоимость QR: ${num(value, 4)} ₽/USDT.`;
+  const [best, ...rest] = desks;
+  return `Себестоимость QR: ${num(value, 4)} ₽/USDT (${[best.name, ...rest.map((d) => `${d.name} ${num(d.value, 4)}`)].join('; ')}).`;
+}
+
 /** Сводка по бату — форму утвердил владелец, слова и порядок строк не менять */
 function bahtReport(r) {
   if (!r.qr.value) return 'Баты сейчас: нет курса ЦБ — QR посчитать не могу.';
-  if (!r.thb) return `Себестоимость QR: ${num(r.qr.value, 4)} ₽/USDT.\n\nBitkub не отвечает — бат посчитать не могу.`;
+  if (!r.thb) return `${qrLine(r.qr)}\n\nBitkub не отвечает — бат посчитать не могу.`;
   const { quote, zero, cost, rub, usdt } = r.thb;
   return [
     'Баты сейчас:',
     '',
-    `Себестоимость QR: ${num(r.qr.value, 4)} ₽/USDT.`,
+    qrLine(r.qr),
     '',
     `Bitkub: ${bidAsk(quote, 2, 'THB')}, замер ${thaiStamp(quote.at)} по Таиланду — ${freshness(quote.at, r.now)}.`,
     '',
@@ -292,7 +331,7 @@ function rupiahReport(r) {
   return [
     'Рупии сейчас:',
     '',
-    `Себестоимость QR: ${num(r.qr.value, 4)} ₽/USDT.`,
+    qrLine(r.qr),
     '',
     `${quote.venue} (лучший bid из ${venues.map((v) => v.venue).join(', ')}): ${bidAsk(quote, 0, 'IDR')}, ` +
       `замер ${thaiStamp(quote.at)} по Таиланду — ${freshness(quote.at, r.now)}.`,
@@ -323,5 +362,5 @@ function rateQuestion(question) {
 
 module.exports = {
   createRates, bahtReport, rupiahReport, rateQuestion, bahtOffer, rupiahOffer,
-  thaiDay, thaiHour, thaiTime, thaiStamp, shiftDay, shortDay, num, GRID, QR_MARKUP, THB_FEE, IDR_FEE,
+  qrOn, tempQr, thaiDay, thaiHour, thaiTime, thaiStamp, shiftDay, shortDay, num, GRID, QR_MARKUP, THB_FEE, IDR_FEE,
 };
