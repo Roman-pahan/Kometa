@@ -18,16 +18,17 @@
 const QR_MARKUP = 1.0475;
 /**
  * Временно, по указанию команды (31.12.2026): QR — это самая дешёвая из двух
- * платёжек. Курс, который прислали вручную, действует по день to включительно,
- * дальше платёжка считается от ЦБ; у кого наценки нет — та выбывает.
+ * платёжек. Курсы присылает команда, дни — по Таиланду, to включительно.
+ * Новый курс — новой строкой, старую закрываем: по ней считается история.
  * После последнего дня всё само возвращается к ЦБ × QR_MARKUP.
  * В чат идёт просто «QR»: какая платёжка выбрана, владелец просил не писать.
  */
 const TEMP_QR = {
   from: '2026-12-31', to: '2027-01-11',
   desks: [
-    { name: 'Asia', value: 87.15, to: '2027-01-11' },
-    { name: 'Platino', value: 88.05, to: '2027-01-04', markup: 1.04 },
+    { name: 'Asia', value: 87.15, from: '2026-12-31', to: '2027-01-11' },
+    { name: 'Platino', value: 88.05, from: '2026-12-31', to: '2026-12-31' },
+    { name: 'Platino', value: 87, from: '2027-01-01', to: '2027-01-11' },
   ],
 };
 const THB_FEE = 0.0025;   // комиссия Bitkub на продажу USDT
@@ -174,15 +175,13 @@ async function fetchCbrRange(from, to) {
 const tempQr = (day) => (day >= TEMP_QR.from && day <= TEMP_QR.to ? TEMP_QR : null);
 
 /**
- * QR на день, ₽ за USDT: { value, sure }. cbr — курс ЦБ на этот день, может быть неизвестен.
- * sure: false — действует временное правило, но курс не всех платёжек известен.
+ * QR на день, ₽ за USDT, или null. cbr — курс ЦБ на этот день, может быть неизвестен:
+ * пока действует временное правило, он не нужен.
  */
 function qrOn(day, cbr) {
   const rule = tempQr(day);
-  if (!rule) return cbr ? { value: cbr * QR_MARKUP, sure: true } : null;
-  const live = rule.desks.filter((d) => day <= d.to || d.markup);
-  const values = live.map((d) => (day <= d.to ? d.value : cbr ? cbr * d.markup : null)).filter(Boolean);
-  return values.length ? { value: Math.min(...values), sure: values.length === live.length } : null;
+  if (!rule) return cbr ? cbr * QR_MARKUP : null;
+  return Math.min(...rule.desks.filter((d) => day >= d.from && day <= d.to).map((d) => d.value));
 }
 
 /**
@@ -240,8 +239,8 @@ function createRates(store) {
       bitkub(now),
       rupiah ? fetchRupiah(now) : [],
     ]);
-    const found = qrOn(day, cbr.rate);
-    const qr = found ? { ...found, cbr: cbr.rate, cbrDate: cbr.date, day } : { value: null, day, error: cbr.error };
+    const value = qrOn(day, cbr.rate);
+    const qr = value ? { value, cbr: cbr.rate, cbrDate: cbr.date, day } : { value: null, day, error: cbr.error };
     return { now, qr, thb: thb && bahtOffer(thb, qr.value), idr: idr.length ? rupiahOffer(idr, qr.value) : null };
   }
 
@@ -253,7 +252,7 @@ function createRates(store) {
     const out = [];
     for (let day = from; day <= to; day = shiftDay(day, 1)) {
       const last = set.filter((r) => r.date <= day).at(-1);
-      if (last) out.push({ day, value: qrOn(day, last.rate).value });
+      if (last) out.push({ day, value: qrOn(day, last.rate) });
     }
     return out;
   }

@@ -155,24 +155,20 @@ test('QR живёт по фиксации: пятничный курс — до 
 });
 
 test('с 31.12 по 11.01 QR — самая дешёвая из двух платёжек, потом снова от ЦБ', async () => {
-  const on = (day, cbr) => { const q = lib.qrOn(day, cbr); return q && Number(q.value.toFixed(4)); };
+  const on = (day, cbr) => { const q = lib.qrOn(day, cbr); return q && Number(q.toFixed(4)); };
   assert.equal(on('2026-12-30', 83), 86.9425);
   assert.equal(on('2026-12-31', 83), 87.15);
-  assert.equal(on('2027-01-04', 80), 87.15, 'ЦБ не влияет, пока оба курса заданы вручную');
-  assert.equal(on('2027-01-05', 83), 86.32);   // вторая снова ЦБ + 4%
-  assert.equal(on('2027-01-05', 85), 87.15);
-  assert.equal(on('2027-01-11', 85), 87.15);
+  // С 01.01 вторая платёжка дешевле — 87; от ЦБ в эти дни ничего не зависит
+  for (const day of ['2027-01-01', '2027-01-05', '2027-01-11']) for (const cbr of [75, 90]) assert.equal(on(day, cbr), 87, day);
   assert.equal(on('2027-01-12', 83), 86.9425);
   // ЦБ молчит: ручные курсы работают, а по формуле считать не из чего
-  assert.equal(on('2026-12-31'), 87.15);
-  assert.equal(lib.qrOn('2027-01-01').sure, true);
-  assert.equal(lib.qrOn('2027-01-05').sure, false);
-  assert.equal(lib.qrOn('2027-01-12'), null);
+  assert.equal(on('2027-01-01'), 87);
+  assert.equal(on('2027-01-12'), null);
 
   // В чат — просто «QR», без названий платёжек
   const now = at('2026-12-31T07:00:00Z');
   const quote = { bid: 33.84, ask: 33.85, at: new Date(now).toISOString() };
-  const qr = lib.qrOn('2026-12-31', 83.0028);
+  const qr = { value: lib.qrOn('2026-12-31', 83.0028) };
   const text = lib.bahtReport({ now, qr, thb: lib.bahtOffer(quote, qr.value) });
   assert.match(text, /^Баты сейчас:\n\nСебестоимость QR: 87,1500 ₽\/USDT\.\n\nBitkub: /);
   assert.match(text, /покупки бата −0,25%: 2,5818 ₽\/THB\./);

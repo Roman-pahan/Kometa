@@ -145,7 +145,7 @@ async function ratesForModel(rates, now = Date.now()) {
     qr: r.qr.value
       ? { себестоимость_руб_за_usdt: r4(r.qr.value), курс_цб: r.qr.cbr, цб_выставил_на: r.qr.cbrDate, действует_на: r.qr.day }
       : { ошибка: r.qr.error },
-    qr_на_завтра: later && later.sure ? { на: day, руб_за_usdt: r4(later.value), курс_цб: (next && next.rate) || undefined }
+    qr_на_завтра: later ? { на: day, руб_за_usdt: r4(later), курс_цб: (next && next.rate) || undefined }
       : (next || 'ещё не решён: курс берётся в 23:00 по Таиланду'),
     qr_по_дням: Array.isArray(history) ? Object.fromEntries(history.map((h) => [h.day, r4(h.value)])) : history,
     бат: r.thb ? {
